@@ -42,7 +42,8 @@ export async function ownerFetch(url: string, init: RequestInit = {}): Promise<R
   const headers = new Headers(init.headers);
   const code = getPasscode();
   if (code) headers.set("x-callpass-passcode", code);
-  if (init.body && !headers.has("content-type")) headers.set("content-type", "application/json");
+  // FormData(사진 업로드)는 브라우저가 boundary 를 붙이도록 content-type 을 비워 둔다
+  if (typeof init.body === "string" && !headers.has("content-type")) headers.set("content-type", "application/json");
   return fetch(url, { ...init, headers, cache: "no-store" });
 }
 

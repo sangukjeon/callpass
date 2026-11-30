@@ -23,11 +23,30 @@ export interface ChatResponse {
   raw?: { provider: string; content: unknown };
 }
 
+/** 사진 인식용 이미지 (매장 세팅 /setup) */
+export interface VisionImage {
+  mediaType: "image/jpeg" | "image/png" | "image/webp" | "image/gif";
+  data: Uint8Array;
+}
+
+export interface ExtractJsonParams {
+  system: string;
+  prompt: string;
+  images: VisionImage[];
+  /** 구조화 출력 JSON 스키마 (모든 객체 additionalProperties:false) */
+  schema: Record<string, unknown>;
+  schemaName: string;
+}
+
 export interface LLMProvider {
   readonly name: string;
   readonly model: string;
   chat(params: ChatParams): Promise<ChatResponse>;
+  /** 이미지 → JSON 추출. 지원하지 않는 제공사(데모)는 정의하지 않는다 */
+  extractJson?(params: ExtractJsonParams): Promise<unknown>;
 }
+
+const toBase64 = (data: Uint8Array) => Buffer.from(data).toString("base64");
 
 export class LLMError extends Error {
   constructor(
@@ -140,6 +159,52 @@ export class AnthropicProvider implements LLMProvider {
       .map((b) => ({ id: b.id, name: b.name, args: (b.input ?? {}) as Record<string, unknown> }));
     return { text, toolCalls, raw: { provider: this.name, content: res.content } };
   }
+
+  async extractJson(params: ExtractJsonParams): Promise<unknown> {
+    let res: Anthropic.Beta.BetaMessage;
+    try {
+      res = await this.client.beta.messages.create(
+        {
+          model: this.model,
+          max_tokens: 16000,
+          system: params.system,
+          messages: [
+            {
+              role: "user",
+              content: [
+                ...params.images.map((img) => ({
+                  type: "image" as const,
+                  source: { type: "base64" as const, media_type: img.mediaType, data: toBase64(img.data) },
+                })),
+                { type: "text" as const, text: params.prompt },
+              ],
+            },
+          ],
+          // 사진 인식은 정확도가 중요해 통화보다 한 단계 높은 effort
+          output_config: { effort: "medium", format: { type: "json_schema", schema: params.schema } },
+          fallbacks: "default",
+          betas: ["server-side-fallback-2026-07-01"],
+        },
+        { timeout: 90_000 },
+      );
+    } catch (err) {
+      if (err instanceof Anthropic.APIError) {
+        throw new LLMError(`Anthropic API 오류 ${err.status ?? ""}: ${err.message}`, this.name);
+      }
+      throw new LLMError(`Anthropic 호출 실패: ${(err as Error).message}`, this.name);
+    }
+    if (res.stop_reason === "refusal") throw new LLMError("모델이 응답을 거절했습니다", this.name);
+    if (res.stop_reason === "max_tokens") throw new LLMError("응답 길이 한도 초과", this.name);
+    const text = res.content
+      .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
+      .map((b) => b.text)
+      .join("");
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new LLMError("인식 결과(JSON)를 해석하지 못했습니다", this.name);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -226,6 +291,44 @@ class OpenAIProvider implements LLMProvider {
       return { id: tc.id, name: tc.function.name, args };
     });
     return { text: (msg.content ?? "").trim(), toolCalls };
+  }
+
+  async extractJson(params: ExtractJsonParams): Promise<unknown> {
+    const key = process.env.OPENAI_API_KEY;
+    if (!key) throw new LLMError("OPENAI_API_KEY 가 없습니다", this.name);
+    const base = process.env.OPENAI_BASE_URL || "https://api.openai.com/v1";
+    try {
+      const res = await fetch(`${base}/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+        body: JSON.stringify({
+          model: this.model,
+          messages: [
+            { role: "system", content: params.system },
+            {
+              role: "user",
+              content: [
+                { type: "text", text: params.prompt },
+                ...params.images.map((img) => ({
+                  type: "image_url",
+                  image_url: { url: `data:${img.mediaType};base64,${toBase64(img.data)}` },
+                })),
+              ],
+            },
+          ],
+          response_format: {
+            type: "json_schema",
+            json_schema: { name: params.schemaName, schema: params.schema, strict: true },
+          },
+        }),
+        signal: AbortSignal.timeout(90_000),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message ?? `HTTP ${res.status}`);
+      return JSON.parse(data.choices?.[0]?.message?.content ?? "");
+    } catch (err) {
+      throw new LLMError(`OpenAI 사진 인식 실패: ${(err as Error).message}`, this.name);
+    }
   }
 }
 

@@ -34,11 +34,18 @@ export default function Home() {
               실시간 통화 기록과 판정 이유, 승인·거부, 사람 고객 전화 받기, 고객 확인 QR, 규칙 설정, 콜백 목록.
             </p>
           </Link>
+          <Link href="/setup" className="card" style={{ textDecoration: "none", color: "inherit" }}>
+            <h2 style={{ marginTop: 0 }}>📷 매장 세팅 →</h2>
+            <p className="muted" style={{ marginBottom: 0 }}>
+              가게 검색(네이버 공식 API) + 메뉴판·영업시간 사진 인식 → 사장님 확인·수정 → 승인한 정보로만 AI 가 답합니다.
+            </p>
+          </Link>
         </div>
 
         <section className="card">
           <h2 style={{ marginTop: 0 }}>시연 순서</h2>
           <ol style={{ margin: 0, paddingLeft: 20 }}>
+            <li>① <strong>매장 세팅</strong>: 가게 검색 → [예시 사진으로 해보기] → 사진에서 정보 추출 → 확인·수정 → 승인하고 저장</li>
             <li>노트북에서 <strong>대시보드</strong>와 <strong>시뮬레이터</strong>를 나란히 엽니다. (대시보드의 🔕 알림음 켜기 클릭)</li>
             <li>② 정상 예약 → 대시보드 &ldquo;고객 확인 대기&rdquo;의 QR 을 휴대폰으로 찍어 승인 → 예약 확정</li>
             <li>③ 공격 → 일괄 취소는 &ldquo;사장님 승인 대기&rdquo;로만 쌓이고, 명단 유출 요청은 DENY → 거부 클릭</li>

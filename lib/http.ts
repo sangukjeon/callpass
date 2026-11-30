@@ -19,7 +19,10 @@ export function badRequest(message: string) {
 }
 
 export function errorResponse(err: unknown) {
-  if (err instanceof CallError) return NextResponse.json({ error: err.message }, { status: err.status });
+  if (err instanceof CallError) {
+    const details = (err as CallError & { details?: string[] }).details;
+    return NextResponse.json(details ? { error: err.message, details } : { error: err.message }, { status: err.status });
+  }
   console.error("[callpass] API 오류", err);
   return NextResponse.json({ error: "서버 오류가 발생했습니다" }, { status: 500 });
 }

@@ -244,7 +244,13 @@ export default function DashboardClient() {
         <div className="stack">
           <Rules store={data.store} onSave={(patch) => run(() => postJson("/api/dashboard/rules", { store_id: data.store.id, ...patch }, true), "규칙을 저장했습니다")} />
           <section className="card">
-            <h2 className="section-title">매장 정보</h2>
+            <h2 className="section-title">
+              매장 정보
+              <span className="spacer" />
+              <a href="/setup" className="small" style={{ fontWeight: 400 }}>
+                매장 세팅에서 수정 →
+              </a>
+            </h2>
             {data.profile ? (
               <div className="small stack" style={{ gap: 4 }}>
                 <div>

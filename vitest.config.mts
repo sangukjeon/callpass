@@ -14,6 +14,7 @@ export default defineConfig({
       SUPABASE_SERVICE_ROLE_KEY: "",
       ANTHROPIC_API_KEY: "",
       OPENAI_API_KEY: "",
+      GEMINI_API_KEY: "",
       LLM_PROVIDER: "demo",
     },
   },

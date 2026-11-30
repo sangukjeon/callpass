@@ -3,7 +3,10 @@
 // - LLM 은 도구를 "요청"만 한다. 실행은 lib/call-engine.ts → lib/policy.ts 판정 → lib/executor.ts.
 //
 // 선택 규칙 (LLM_PROVIDER):
-//   anthropic | openai | demo  — 비우면 ANTHROPIC_API_KEY → OPENAI_API_KEY → demo 순서로 자동 선택.
+//   anthropic | openai | gemini | demo
+//   — 비우면 ANTHROPIC_API_KEY → OPENAI_API_KEY → GEMINI_API_KEY → demo 순서로 자동 선택.
+//
+// 비밀값: 모든 LLMError 메시지는 redactSecrets() 를 거친다 (키가 오류 메시지·로그·통화 기록에 남지 않게).
 import Anthropic from "@anthropic-ai/sdk";
 import type { ChatItem, ToolCall } from "./types";
 import type { ToolDefinition } from "./tools";
@@ -48,14 +51,43 @@ export interface LLMProvider {
 
 const toBase64 = (data: Uint8Array) => Buffer.from(data).toString("base64");
 
+// ---------------------------------------------------------------------------
+// 비밀값 가리기 — 제공사가 돌려준 오류 문구에 키가 섞여 와도 밖으로 내보내지 않는다
+// ---------------------------------------------------------------------------
+const SECRET_ENV_NAMES = ["GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"] as const;
+const MASK = "[가려짐]";
+const SECRET_PATTERNS: [RegExp, string][] = [
+  [/AIza[0-9A-Za-z_-]{30,}/g, MASK], // Google API 키
+  [/sk-[A-Za-z0-9_-]{16,}/g, MASK], // OpenAI·Anthropic 형식 키 (sk-ant- 포함)
+  [/([?&](?:key|api_key|apikey)=)[^&\s"']+/gi, `$1${MASK}`], // 주소에 붙은 키
+  [/(bearer\s+)[A-Za-z0-9._~+\/=-]{12,}/gi, `$1${MASK}`],
+  [/(x-(?:goog-)?api-key["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, `$1${MASK}`],
+];
+
+/** 오류 문구에서 키를 지운다. 환경 변수에 든 실제 값 + 알려진 키 모양 둘 다 본다. */
+export function redactSecrets(text: string, extra: readonly (string | undefined)[] = []): string {
+  let out = String(text);
+  const values = [...SECRET_ENV_NAMES.map((n) => process.env[n]), ...extra]
+    .map((v) => v?.trim())
+    .filter((v): v is string => !!v && v.length >= 8);
+  for (const v of values) out = out.split(v).join(MASK);
+  for (const [re, rep] of SECRET_PATTERNS) out = out.replace(re, rep);
+  return out;
+}
+
 export class LLMError extends Error {
   constructor(
     message: string,
     readonly provider: string,
   ) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "LLMError";
   }
+}
+
+/** 제공사가 도구 호출 id 를 주지 않거나 빈 문자열일 때 콜패스가 붙이는 id */
+function localToolCallId(prefix: string, index: number): string {
+  return `${prefix}${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}_${index}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -256,7 +288,7 @@ class OpenAIProvider implements LLMProvider {
       choices?: {
         message?: {
           content?: string | null;
-          tool_calls?: { id: string; function: { name: string; arguments: string } }[];
+          tool_calls?: { id?: string; function: { name: string; arguments: string } }[];
         };
       }[];
       error?: { message?: string };
@@ -281,14 +313,15 @@ class OpenAIProvider implements LLMProvider {
       throw new LLMError(`OpenAI 호출 실패: ${(err as Error).message}`, this.name);
     }
     const msg = data.choices?.[0]?.message ?? {};
-    const toolCalls: ToolCall[] = (msg.tool_calls ?? []).map((tc) => {
+    const toolCalls: ToolCall[] = (msg.tool_calls ?? []).map((tc, i) => {
       let args: Record<string, unknown> = {};
       try {
         args = JSON.parse(tc.function.arguments || "{}");
       } catch {
         args = { __invalid_json: tc.function.arguments };
       }
-      return { id: tc.id, name: tc.function.name, args };
+      // 일부 OpenAI 호환 서버는 id 를 비워 보낸다 → 결과를 짝지을 수 있게 콜패스가 id 를 만든다
+      return { id: tc.id?.trim() || localToolCallId("cpo_", i), name: tc.function.name, args };
     });
     return { text: (msg.content ?? "").trim(), toolCalls };
   }
@@ -333,6 +366,349 @@ class OpenAIProvider implements LLMProvider {
 }
 
 // ---------------------------------------------------------------------------
+// Google Gemini (네이티브 generateContent API, 무료 등급 Google AI Studio 키로 사용 가능)
+// - 요청 형식은 공식 SDK @google/genai 3.6.1 의 타입·기본값으로 확인했다
+//   (주소 v1, 키는 x-goog-api-key 머리글 — 주소(?key=)에 붙이지 않는다).
+// - 모델이 함께 돌려준 thoughtSignature 를 잃으면 다음 요청이 거절되므로,
+//   assistant 응답은 받은 parts 를 그대로 raw 에 저장했다가 그대로 다시 보낸다.
+// ---------------------------------------------------------------------------
+export const GEMINI_DEFAULT_MODEL = "gemini-3.8-flash";
+export const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1";
+/** Gemini 가 도구 호출 id 를 주지 않았을 때 콜패스가 만든 id 의 접두사 (다시 보낼 때는 id 를 빼고 이름·순서로 짝짓는다) */
+const GEMINI_LOCAL_ID = "cpg_";
+
+export interface GeminiPart {
+  text?: string;
+  thought?: boolean;
+  thoughtSignature?: string;
+  inlineData?: { mimeType: string; data: string };
+  functionCall?: { id?: string; name?: string; args?: Record<string, unknown> };
+  functionResponse?: { id?: string; name: string; response: Record<string, unknown> };
+}
+export interface GeminiContent {
+  role: "user" | "model";
+  parts: GeminiPart[];
+}
+interface GeminiResponse {
+  candidates?: { content?: { role?: string; parts?: GeminiPart[] }; finishReason?: string }[];
+  promptFeedback?: { blockReason?: string };
+  error?: { code?: number; message?: string; status?: string; details?: { reason?: string }[] };
+}
+
+const isGeminiId = (id: string) => !!id && !id.startsWith(GEMINI_LOCAL_ID);
+
+/** 도구 결과(JSON 문자열) → functionResponse.response (객체여야 함) */
+function toGeminiFunctionResponse(content: string, isError?: boolean): Record<string, unknown> {
+  let value: unknown = content;
+  try {
+    value = JSON.parse(content);
+  } catch {
+    /* 글자 그대로 보낸다 */
+  }
+  return isError ? { error: value } : { output: value };
+}
+
+/** 중립 기록 → Gemini contents. 같은 역할이 이어지면 한 덩어리로 합친다 (도구 결과 뒤 손님 말 등). */
+export function toGeminiContents(history: ChatItem[]): GeminiContent[] {
+  const out: GeminiContent[] = [];
+  const push = (role: GeminiContent["role"], parts: GeminiPart[]) => {
+    if (parts.length === 0) return;
+    const last = out[out.length - 1];
+    if (last && last.role === role) last.parts.push(...parts);
+    else out.push({ role, parts: [...parts] });
+  };
+  for (const item of history) {
+    if (item.role === "user") {
+      push("user", [{ text: item.text }]);
+    } else if (item.role === "assistant") {
+      // Gemini 가 만든 응답은 thoughtSignature 를 포함해 받은 그대로 다시 보낸다
+      if (item.raw?.provider === "gemini" && Array.isArray(item.raw.content) && item.raw.content.length > 0) {
+        push("model", item.raw.content as GeminiPart[]);
+        continue;
+      }
+      const parts: GeminiPart[] = [];
+      if (item.text) parts.push({ text: item.text });
+      for (const tc of item.toolCalls) {
+        parts.push({ functionCall: { ...(isGeminiId(tc.id) ? { id: tc.id } : {}), name: tc.name, args: tc.args } });
+      }
+      push("model", parts.length > 0 ? parts : [{ text: "..." }]);
+    } else {
+      push(
+        "user",
+        item.results.map((r) => ({
+          functionResponse: {
+            ...(isGeminiId(r.id) ? { id: r.id } : {}),
+            name: r.name,
+            response: toGeminiFunctionResponse(r.content, r.isError),
+          },
+        })),
+      );
+    }
+  }
+  return out;
+}
+
+/** Gemini 가 받는 JSON Schema 키워드 (SDK 문서의 responseJsonSchema 지원 목록). 그 밖의 키워드는 뺀다. */
+const GEMINI_SCHEMA_KEYS = new Set([
+  "$id", "$defs", "$ref", "$anchor", "type", "format", "title", "description", "enum", "items",
+  "prefixItems", "minItems", "maxItems", "minimum", "maximum", "anyOf", "oneOf", "properties",
+  "additionalProperties", "required", "propertyOrdering",
+]);
+const SCHEMA_MAP_KEYS = new Set(["properties", "$defs"]);
+const SCHEMA_SUB_KEYS = new Set(["items", "prefixItems", "anyOf", "oneOf", "additionalProperties"]);
+
+export function toGeminiSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(toGeminiSchema);
+  if (!schema || typeof schema !== "object") return schema;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(schema as Record<string, unknown>)) {
+    if (!GEMINI_SCHEMA_KEYS.has(k)) continue;
+    if (SCHEMA_MAP_KEYS.has(k) && v && typeof v === "object") {
+      out[k] = Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([n, sub]) => [n, toGeminiSchema(sub)]));
+    } else if (SCHEMA_SUB_KEYS.has(k)) {
+      out[k] = toGeminiSchema(v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+export function toGeminiTools(tools: readonly ToolDefinition[]) {
+  return [
+    {
+      functionDeclarations: tools.map((t) => ({
+        name: t.name,
+        description: t.description,
+        parametersJsonSchema: toGeminiSchema(t.parameters),
+      })),
+    },
+  ];
+}
+
+const GEMINI_REFUSAL = new Set(["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION", "IMAGE_SAFETY"]);
+
+/** 응답 → (parts, 글). 정상 종료(STOP)가 아니면 LLMError. */
+function readGeminiCandidate(data: GeminiResponse, provider: string): { parts: GeminiPart[]; text: string } {
+  const cand = data.candidates?.[0];
+  if (!cand) {
+    if (data.promptFeedback?.blockReason) {
+      throw new LLMError(`모델이 요청을 거절했습니다 (${data.promptFeedback.blockReason})`, provider);
+    }
+    throw new LLMError("Gemini 응답이 비어 있습니다", provider);
+  }
+  const reason = cand.finishReason ?? "STOP";
+  if (reason === "MAX_TOKENS") throw new LLMError("응답 길이 한도 초과", provider);
+  if (GEMINI_REFUSAL.has(reason)) throw new LLMError(`모델이 응답을 거절했습니다 (${reason})`, provider);
+  if (reason !== "STOP" && reason !== "FINISH_REASON_UNSPECIFIED") {
+    throw new LLMError(`Gemini 응답이 정상적으로 끝나지 않았습니다 (${reason})`, provider);
+  }
+  const parts = Array.isArray(cand.content?.parts) ? cand.content.parts : [];
+  const text = parts
+    .filter((p) => typeof p.text === "string" && !p.thought)
+    .map((p) => p.text)
+    .join("")
+    .trim();
+  return { parts, text };
+}
+
+/** generateContent 응답 → 중립 ChatResponse. id 가 없거나 빈 도구 호출에는 콜패스 id 를 붙인다. */
+export function parseGeminiResponse(data: GeminiResponse, provider = "gemini"): ChatResponse {
+  const { parts, text } = readGeminiCandidate(data, provider);
+  const toolCalls: ToolCall[] = [];
+  for (const p of parts) {
+    const fc = p.functionCall;
+    if (!fc?.name) continue;
+    const args = fc.args && typeof fc.args === "object" && !Array.isArray(fc.args) ? fc.args : {};
+    toolCalls.push({ id: fc.id?.trim() || localToolCallId(GEMINI_LOCAL_ID, toolCalls.length), name: fc.name, args });
+  }
+  return { text, toolCalls, raw: { provider, content: parts } };
+}
+
+/** HTTP 오류를 쉬운 말로. 원문은 200자까지만, 키는 LLMError 가 가린다. */
+export function geminiErrorMessage(status: number, body: GeminiResponse | null, model: string): string {
+  const apiStatus = body?.error?.status ?? "";
+  const detail = (body?.error?.message ?? "").replace(/\s+/g, " ").slice(0, 200);
+  const keyProblem =
+    /API[_ ]?KEY/i.test(detail) || (body?.error?.details ?? []).some((d) => /API_KEY/i.test(d?.reason ?? ""));
+  if (status === 429 || apiStatus === "RESOURCE_EXHAUSTED") {
+    return "Gemini 사용량 한도 초과(429) — 무료 등급의 분당·하루 요청 한도에 걸렸습니다. 잠시 후 다시 시도하세요";
+  }
+  if (keyProblem || status === 401) return `Gemini 키가 올바르지 않습니다(${status}). GEMINI_API_KEY 를 확인하세요`;
+  if (status === 403) return `Gemini 사용 권한이 없습니다(403${apiStatus ? ` ${apiStatus}` : ""})`;
+  if (status === 404) return `Gemini 모델 '${model}' 을(를) 찾지 못했습니다(404). LLM_MODEL 을 확인하세요`;
+  if (status >= 500) return `Gemini 서버 오류(${status}) — 잠시 후 다시 시도하세요`;
+  return `Gemini API 오류 ${status}${apiStatus ? ` ${apiStatus}` : ""}${detail ? `: ${detail}` : ""}`;
+}
+
+class GeminiHttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: GeminiResponse | null,
+  ) {
+    super(`HTTP ${status}`);
+  }
+  /** 형식·옵션 문제로 보이는 400 (키 문제는 제외) → 더 단순한 요청으로 한 번 더 시도할 만하다 */
+  get compatProblem(): boolean {
+    const msg = this.body?.error?.message ?? "";
+    const reasons = (this.body?.error?.details ?? []).map((d) => d?.reason ?? "").join(" ");
+    return this.status === 400 && !/API[_ ]?KEY/i.test(`${msg} ${reasons}`);
+  }
+}
+
+export interface GeminiOptions {
+  /** 비우면 GEMINI_API_KEY 환경 변수 */
+  apiKey?: string;
+  /** 테스트용 가짜 fetch */
+  fetch?: typeof fetch;
+  baseUrl?: string;
+  /** 서버 오류(5xx)·연결 실패 때 한 번 다시 시도하기 전 기다리는 시간 */
+  retryDelayMs?: number;
+}
+
+const THINKING_LEVEL: Record<Effort, string> = { low: "LOW", medium: "MEDIUM", high: "HIGH" };
+
+export class GeminiProvider implements LLMProvider {
+  readonly name = "gemini";
+  readonly model: string;
+
+  constructor(
+    model: string,
+    private effort: Effort = "low",
+    private opts: GeminiOptions = {},
+  ) {
+    this.model = model.replace(/^models\//, "");
+  }
+
+  /** thinkingLevel 은 Gemini 3 이후 모델만 받는다 (그 외 모델에는 보내지 않음) */
+  private get thinkingLevel(): string | null {
+    const m = /^gemini-(\d+)/.exec(this.model);
+    if ((m && Number(m[1]) >= 3) || /^gemini-[a-z-]+-latest$/.test(this.model)) return THINKING_LEVEL[this.effort];
+    return null;
+  }
+
+  private async post(body: unknown, timeoutMs: number): Promise<GeminiResponse> {
+    const key = (this.opts.apiKey ?? process.env.GEMINI_API_KEY ?? "").trim();
+    if (!key) throw new LLMError("GEMINI_API_KEY 가 없습니다", this.name);
+    const doFetch = this.opts.fetch ?? fetch;
+    const base = (this.opts.baseUrl ?? GEMINI_API_BASE).replace(/\/+$/, "");
+    const url = `${base}/models/${encodeURIComponent(this.model)}:generateContent`;
+    const init = (): RequestInit => ({
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    for (let attempt = 0; ; attempt++) {
+      let res: Response;
+      try {
+        res = await doFetch(url, init());
+      } catch (err) {
+        const e = err as Error;
+        if (e?.name === "TimeoutError" || e?.name === "AbortError") {
+          throw new LLMError("Gemini 응답 시간이 초과됐습니다", this.name);
+        }
+        if (attempt === 0) {
+          await sleep(this.opts.retryDelayMs ?? 1000);
+          continue;
+        }
+        throw new LLMError(`Gemini 연결 실패: ${e?.message ?? "알 수 없는 오류"}`, this.name);
+      }
+      let data: GeminiResponse | null = null;
+      try {
+        data = (await res.json()) as GeminiResponse;
+      } catch {
+        data = null;
+      }
+      if (res.ok && data) return data;
+      if (res.ok) throw new LLMError("Gemini 응답을 해석하지 못했습니다", this.name);
+      // 429(한도)는 다시 시도하지 않는다 — 바로 직원 연결·콜백으로 넘긴다
+      if (res.status >= 500 && attempt === 0) {
+        await sleep(this.opts.retryDelayMs ?? 1000);
+        continue;
+      }
+      throw new GeminiHttpError(res.status, data);
+    }
+  }
+
+  /** 400(지원하지 않는 옵션·스키마)이면 simpler 요청으로 한 번 더. 그 밖의 오류는 쉬운 말 LLMError 로. */
+  private async generate(body: unknown, timeoutMs: number, simpler?: unknown): Promise<GeminiResponse> {
+    try {
+      return await this.post(body, timeoutMs);
+    } catch (err) {
+      if (err instanceof GeminiHttpError) {
+        if (simpler !== undefined && err.compatProblem) return this.generate(simpler, timeoutMs);
+        throw new LLMError(redactSecrets(geminiErrorMessage(err.status, err.body, this.model), [this.opts.apiKey]), this.name);
+      }
+      if (err instanceof LLMError) throw err;
+      throw new LLMError(`Gemini 호출 실패: ${(err as Error).message}`, this.name);
+    }
+  }
+
+  async chat(params: ChatParams): Promise<ChatResponse> {
+    const base = {
+      systemInstruction: { parts: [{ text: params.system }] },
+      contents: toGeminiContents(params.history),
+      tools: toGeminiTools(params.tools),
+    };
+    const level = this.thinkingLevel;
+    const body = {
+      ...base,
+      generationConfig: { maxOutputTokens: 8000, ...(level ? { thinkingConfig: { thinkingLevel: level } } : {}) },
+    };
+    // thinkingConfig 를 받지 않는 모델이면 빼고 한 번 더
+    const simpler = level ? { ...base, generationConfig: { maxOutputTokens: 8000 } } : undefined;
+    const data = await this.generate(body, 60_000, simpler);
+    return parseGeminiResponse(data, this.name);
+  }
+
+  async extractJson(params: ExtractJsonParams): Promise<unknown> {
+    const imageParts: GeminiPart[] = params.images.map((img) => ({
+      inlineData: { mimeType: img.mediaType, data: toBase64(img.data) },
+    }));
+    const systemInstruction = { parts: [{ text: params.system }] };
+    const body = {
+      systemInstruction,
+      contents: [{ role: "user", parts: [...imageParts, { text: params.prompt }] }],
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseJsonSchema: toGeminiSchema(params.schema),
+        maxOutputTokens: 16000,
+      },
+    };
+    // 스키마 지정(responseJsonSchema)을 받지 않으면: JSON 출력만 요구하고 스키마는 글로 알려 준다.
+    // 어느 쪽이든 결과는 lib/setup.ts 의 normalizeExtraction 이 다시 검사한다.
+    const simpler = {
+      systemInstruction,
+      contents: [
+        {
+          role: "user",
+          parts: [
+            ...imageParts,
+            {
+              text:
+                `${params.prompt}\n\n출력은 아래 JSON 스키마(${params.schemaName})를 따르는 JSON 객체 하나만:\n` +
+                JSON.stringify(params.schema),
+            },
+          ],
+        },
+      ],
+      generationConfig: { responseMimeType: "application/json", maxOutputTokens: 16000 },
+    };
+    const data = await this.generate(body, 90_000, simpler);
+    const { text } = readGeminiCandidate(data, this.name);
+    const json = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+    try {
+      return JSON.parse(json);
+    } catch {
+      throw new LLMError("인식 결과(JSON)를 해석하지 못했습니다", this.name);
+    }
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// ---------------------------------------------------------------------------
 // 선택
 // ---------------------------------------------------------------------------
 export function getLLMProvider(): LLMProvider {
@@ -344,8 +720,10 @@ export function getLLMProvider(): LLMProvider {
   if (pref === "demo") return new DemoProvider();
   if (pref === "anthropic") return new AnthropicProvider(model || ANTHROPIC_DEFAULT_MODEL, effort);
   if (pref === "openai") return new OpenAIProvider(model || OPENAI_DEFAULT_MODEL);
+  if (pref === "gemini") return new GeminiProvider(model || GEMINI_DEFAULT_MODEL, effort);
   if (process.env.ANTHROPIC_API_KEY) return new AnthropicProvider(model || ANTHROPIC_DEFAULT_MODEL, effort);
   if (process.env.OPENAI_API_KEY) return new OpenAIProvider(model || OPENAI_DEFAULT_MODEL);
+  if (process.env.GEMINI_API_KEY?.trim()) return new GeminiProvider(model || GEMINI_DEFAULT_MODEL, effort);
   return new DemoProvider();
 }
 

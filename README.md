@@ -263,11 +263,13 @@ npm run build && npm run e2e:docs
 | `NEXT_PUBLIC_SUPABASE_URL` | 배포 시 | Supabase 프로젝트 URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | 배포 시 | 브라우저 실시간 알림용 공개 키. 테이블 직접 접근은 RLS로 막혀 있습니다 |
 | `SUPABASE_SERVICE_ROLE_KEY` | 배포 시 | **서버 전용** 비밀 키. 브라우저에 노출하면 안 됩니다 |
-| `LLM_PROVIDER` | 선택 | `anthropic` \| `openai` \| `demo`. 비우면 키가 있는 제공사를 자동 선택하고, 없으면 `demo` |
-| `LLM_MODEL` | 선택 | 비우면 기본 모델 (Anthropic: `claude-opus-5-5`) |
-| `LLM_EFFORT` | 선택 | `low`(기본) \| `medium` \| `high`. Anthropic 전용이며, 전화 응대는 빠른 응답이 중요해 `low`가 기본입니다 |
+| `LLM_PROVIDER` | 선택 | `anthropic` \| `openai` \| `gemini` \| `demo`. 비우면 `ANTHROPIC_API_KEY` → `OPENAI_API_KEY` → `GEMINI_API_KEY` 순서로 키가 있는 제공사를 고르고, 없으면 `demo` |
+| `LLM_MODEL` | 선택 | 비우면 기본 모델 (Anthropic: `claude-opus-5-5`, OpenAI: `gpt-4.1-mini`, Gemini: `gemini-3.8-flash`) |
+| `LLM_EFFORT` | 선택 | `low`(기본) \| `medium` \| `high`. Anthropic의 effort, Gemini 3 이후 모델의 생각 수준(thinkingLevel)에 씁니다. 전화 응대는 빠른 응답이 중요해 `low`가 기본입니다 |
 | `ANTHROPIC_API_KEY` | 선택 | Claude 사용 시 |
-| `OPENAI_API_KEY` | 선택 | OpenAI 호환 API 사용 시 (`OPENAI_BASE_URL`로 주소 변경 가능) |
+| `OPENAI_API_KEY` | 선택 | OpenAI 호환 API 사용 시 |
+| `OPENAI_BASE_URL` | 선택 | OpenAI 호환 API 주소. 비우면 `https://api.openai.com/v1` |
+| `GEMINI_API_KEY` | 선택 | Google Gemini 사용 시. [Google AI Studio](https://aistudio.google.com)에서 발급하며 무료 등급 키도 됩니다 |
 | `NEXT_PUBLIC_APP_URL` | 선택 | 고객 확인 QR에 넣을 공개 주소 (예: `https://callpass.vercel.app`). 비우면 지금 연 브라우저 주소를 씁니다 |
 | `DASHBOARD_PASSCODE` | 선택 | 설정하면 대시보드·매장 세팅과 직원·승인 API가 비밀번호를 요구합니다. 공개 URL로 배포할 때 권장합니다 |
 | `NAVER_CLIENT_ID` | 선택 | 네이버 지역 검색 API 클라이언트 ID ([네이버 개발자센터](https://developers.naver.com)에서 "검색" API 신청) |
@@ -279,6 +281,15 @@ Anthropic을 쓸 때는 다음이 기본으로 켜져 있습니다.
 
 - **서버 측 대체 모델 재시도**: 정책상 거절이 나면 서버가 기본 대체 모델로 다시 시도합니다 (`fallbacks: "default"`).
 - **이전 응답 원본 재전송**: 이전 턴의 응답 블록을 고치지 않고 그대로 다시 보냅니다.
+
+Gemini를 쓸 때는 다음처럼 동작합니다.
+
+- **요청 방식**: Gemini 네이티브 API(`generateContent`)를 직접 부릅니다. 키는 요청 머리글(`x-goog-api-key`)로만 보내고 주소에는 붙이지 않습니다.
+- **기본 모델**: `gemini-3.8-flash`. 함수 호출(통화 처리)과 사진 입력(매장 세팅)을 모두 씁니다. 다른 모델은 `LLM_MODEL`로 바꿉니다 (예: 항상 최신 Flash를 쓰는 `gemini-flash-latest`).
+- **이전 응답 원본 재전송**: 모델이 돌려준 생각 서명(thoughtSignature)을 잃지 않도록 응답 부분을 그대로 저장했다가 다시 보냅니다.
+- **호환 처리**: 도구 호출 id가 없거나 비어 있으면 콜패스가 id를 붙이고, 스키마·생각 수준 옵션을 받지 않는 모델이면(400) 더 단순한 요청으로 한 번만 다시 시도합니다. 사진 인식 결과는 어느 쪽이든 다시 검사합니다.
+- **한도 초과(429)·오류**: 다시 시도하지 않고 바로 직원 연결로 넘깁니다. 30초 안에 받지 않으면 평소처럼 콜백 약속으로 끝납니다. 서버 오류(5xx)와 연결 실패만 1초 뒤 한 번 다시 시도합니다.
+- **키 가리기**: 어느 제공사든 오류 메시지는 키를 가린 뒤에만 화면·로그·통화 기록에 남깁니다.
 
 ---
 
@@ -358,7 +369,7 @@ app/dashboard/StatsTab.tsx  통계 탭 (지표 카드·막대)
 app/globals.css         디자인 토큰 (dotci·Pelova 체계, 라이트·다크)
 lib/policy.ts           정책 엔진 (순수 함수, 단위 테스트 대상)
 lib/tools.ts            LLM 도구 9개 정의
-lib/llm.ts              LLM 제공사 어댑터 (Anthropic / OpenAI 호환 / 데모)
+lib/llm.ts              LLM 제공사 어댑터 (Anthropic / OpenAI 호환 / Gemini / 데모)
 lib/demo-agent.ts       키 없이 쓰는 규칙 기반 데모 에이전트
 lib/call-engine.ts      통화 흐름 (도구 루프, 직원 연결, 30초 콜백, 고객 확인 만료)
 lib/executor.ts         정책 통과 후 실제 실행 (DB 변경은 여기서만)

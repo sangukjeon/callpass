@@ -5,6 +5,7 @@
 //   배포 사이트(실제 연결):  node scripts/record-demo.mjs --base https://callpass-iota.vercel.app
 //   로컬(데모 모드):         npm run build && node scripts/record-demo.mjs        ← next start 를 직접 띄움 (메모리 저장소 + 데모 LLM)
 //   옵션: --out docs/demo/callpass-demo.mp4   --work test-results/demo   --frames docs/demo/frames   --no-reset
+//   결과: <out>.mp4 와 함께 장면 경계 큐 파일 <out>.cues.json (배경음악 scripts/compose-theme.mjs 가 씀)
 //   대시보드 비밀번호가 있는 사이트면 DEMO_PASSCODE=... 환경 변수로 넘긴다.
 // 필요: ffmpeg(libx264), Playwright Chromium (channel "chromium" = 새 헤드리스, 1920×1080 실제 해상도로 녹화됨)
 //
@@ -667,6 +668,25 @@ timeline.forEach((t, i) => {
 const list = path.join(WORK, "clips.txt");
 writeFileSync(list, clips.map((c) => `file '${c}'`).join("\n"));
 ff(["-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", OUT]);
+
+// 장면·토막 경계(완성 영상 기준 초): 배경음악(scripts/compose-theme.mjs)이 장면 전환에 맞춰 쓰는 큐 파일
+{
+  let at = 0;
+  const segments = timeline.map((t, i) => {
+    const d = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", clips[i]]).toString());
+    const seg = { scene: t.scene, page: t.kind === "card" ? "card" : t.key, start: +at.toFixed(3), end: +(at + d).toFixed(3) };
+    at += d;
+    return seg;
+  });
+  const sceneCues = [];
+  for (const s of segments) {
+    const last = sceneCues[sceneCues.length - 1];
+    if (last && last.scene === s.scene) last.end = s.end;
+    else sceneCues.push({ scene: s.scene, start: s.start, end: s.end });
+  }
+  const cuesFile = OUT.replace(/\.mp4$/, "") + ".cues.json";
+  writeFileSync(cuesFile, JSON.stringify({ video: OUT, duration: +at.toFixed(3), scenes: sceneCues, segments }, null, 2) + "\n");
+}
 
 // ------------------------------------------------------------------ 결과: 길이·해상도·용량, 장면별 시간표, 확인용 프레임
 const probe = JSON.parse(

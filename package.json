@@ -13,7 +13,8 @@
     "smoke": "node scripts/smoke-api.mjs",
     "e2e": "node scripts/e2e.mjs",
     "e2e:docs": "node scripts/e2e.mjs --docs",
-    "demo:record": "node scripts/record-demo.mjs"
+    "demo:record": "node scripts/record-demo.mjs",
+    "demo:music": "node scripts/compose-theme.mjs"
   },
   "engines": {
     "node": ">=22.12.0"

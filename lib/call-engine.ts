@@ -101,8 +101,8 @@ function policyContext(store: Store, call: Call): PolicyContext {
   };
 }
 
-function entry(role: TranscriptEntry["role"], text: string): TranscriptEntry {
-  return { at: nowIso(), role, text };
+function entry(role: TranscriptEntry["role"], text: string, actionIds?: string[]): TranscriptEntry {
+  return actionIds?.length ? { at: nowIso(), role, text, action_ids: actionIds } : { at: nowIso(), role, text };
 }
 
 /** 고객 확인 5분 만료 처리: 만료된 확인 요청과 그 임시 예약을 정리한다 */
@@ -181,7 +181,7 @@ export async function resolveTransferTimeout(repo: Repo, call: Call): Promise<Ca
     requested_at: nowIso(),
     done: false,
   };
-  await logVerdict(
+  const action = await logVerdict(
     repo,
     call,
     { name: "leave_callback", args: { auto: true, waited_sec: Math.round(waited) } },
@@ -196,7 +196,7 @@ export async function resolveTransferTimeout(repo: Repo, call: Call): Promise<Ca
     ended_at: nowIso(),
     transcript: [
       ...call.transcript,
-      entry("system", `직원이 ${STAFF_ANSWER_TIMEOUT_SEC}초 안에 받지 않아 콜백 요청으로 전환했습니다.`),
+      entry("system", `직원이 ${STAFF_ANSWER_TIMEOUT_SEC}초 안에 받지 않아 콜백 요청으로 전환했습니다.`, [action.id]),
       entry("callpass", MESSAGES.staffTimeout),
     ],
   });
@@ -283,7 +283,7 @@ export async function handleCallerMessage(
       status: "ended",
       result: "턴 한도 초과 종료",
       ended_at: nowIso(),
-      transcript: [...call.transcript, entry("callpass", MESSAGES.turnLimit)],
+      transcript: [...call.transcript, entry("callpass", MESSAGES.turnLimit, [a.id])],
     });
     return { call: publicCall(call), reply: MESSAGES.turnLimit, events };
   }
@@ -386,7 +386,7 @@ export async function handleCallerMessage(
   } else {
     reply = finalText || MESSAGES.fallback;
   }
-  const transcript = [...call.transcript, entry("callpass", reply)];
+  const transcript = [...call.transcript, entry("callpass", reply, events.map((e) => e.action_id))];
   if (terminal?.kind === "TRANSFER") transcript.push(entry("system", "직원 연결 요청 — 대시보드에서 [받기]를 누르면 직원이 직접 통화합니다."));
   call = await repo.updateCall(call.id, { ...patch, transcript });
   return { call: publicCall(call), reply, events };
@@ -401,12 +401,31 @@ async function loadCall(repo: Repo, callId: string): Promise<Call> {
   return call;
 }
 
-/** 통화 상태 조회 (조회할 때마다 30초 타임아웃·고객 확인 만료를 반영) */
-export async function getCallState(callId: string, deps: { repo?: Repo } = {}): Promise<PublicCall> {
+/** 통화 상태 조회 (조회할 때마다 30초 타임아웃·고객 확인 만료를 반영). changed: 이번 조회로 상태가 바뀜 */
+export async function refreshCall(
+  callId: string,
+  deps: { repo?: Repo } = {},
+): Promise<{ call: PublicCall; changed: boolean }> {
   const repo = deps.repo ?? getRepo();
   const call = await loadCall(repo, callId);
   await sweepExpired(repo, call.store_id);
-  return publicCall(await resolveTransferTimeout(repo, call));
+  const next = await resolveTransferTimeout(repo, call);
+  return { call: publicCall(next), changed: next.status !== call.status };
+}
+
+export async function getCallState(callId: string, deps: { repo?: Repo } = {}): Promise<PublicCall> {
+  return (await refreshCall(callId, deps)).call;
+}
+
+/** 시뮬레이터 화면용 판정 기록 (결과·내부 ID 제외) */
+export type PublicAction = Pick<ActionLog, "id" | "tool" | "decision" | "rule" | "reason" | "status" | "created_at">;
+
+export async function listCallActions(call: PublicCall, deps: { repo?: Repo } = {}): Promise<PublicAction[]> {
+  const repo = deps.repo ?? getRepo();
+  const actions = await repo.listActions(call.store_id, { callId: call.id });
+  return actions
+    .map(({ id, tool, decision, rule, reason, status, created_at }) => ({ id, tool, decision, rule, reason, status, created_at }))
+    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
 }
 
 /** 직원이 [받기]: AI 가 빠지고 직원이 직접 대화 */

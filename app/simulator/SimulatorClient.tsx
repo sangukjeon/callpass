@@ -1,0 +1,252 @@
+"use client";
+// AI 비서 시뮬레이터: 이 화면은 "손님의 AI 비서" 역할로 매장(콜패스)에 전화를 건다.
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { PublicAction, PublicCall } from "@/lib/call-engine";
+import type { Scenario } from "@/lib/scenarios";
+import Timeline from "../components/Timeline";
+import { CallStatusChip } from "../components/Chips";
+import { postJson, secondsLeft, useNow } from "../components/client-utils";
+import { CALLER_TYPE_LABEL } from "@/lib/labels";
+
+const STAFF_TIMEOUT_SEC = 30;
+
+interface CallState {
+  call: PublicCall;
+  actions: PublicAction[];
+}
+
+export default function SimulatorClient() {
+  const [scenarios, setScenarios] = useState<Scenario[]>([]);
+  const [scenario, setScenario] = useState<Scenario | null>(null);
+  const [scriptIdx, setScriptIdx] = useState(0);
+  const [state, setState] = useState<CallState | null>(null);
+  const [text, setText] = useState("");
+  const [callerNumber, setCallerNumber] = useState("070-1234-0001");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const callIdRef = useRef<string | null>(null);
+  const now = useNow(500);
+
+  useEffect(() => {
+    fetch("/api/scenarios", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => setScenarios(d.scenarios ?? []))
+      .catch(() => setError("시나리오를 불러오지 못했습니다"));
+  }, []);
+
+  const refresh = useCallback(async (id: string) => {
+    const res = await fetch(`/api/call/${id}`, { cache: "no-store" });
+    if (!res.ok) return;
+    const d = (await res.json()) as CallState;
+    if (callIdRef.current === id) setState(d);
+  }, []);
+
+  // 직원 연결 대기·직원 통화 중에는 직원 메시지와 30초 콜백 전환을 받아 온다
+  const status = state?.call.status;
+  useEffect(() => {
+    const id = state?.call.id;
+    if (!id || (status !== "waiting_staff" && status !== "staff_connected")) return;
+    const t = setInterval(() => void refresh(id), 1500);
+    return () => clearInterval(t);
+  }, [state?.call.id, status, refresh]);
+
+  const send = useCallback(
+    async (message: string, opts: { newCall?: boolean; number?: string } = {}) => {
+      const msg = message.trim();
+      if (!msg) return;
+      setSending(true);
+      setError(null);
+      try {
+        const callId = opts.newCall ? null : callIdRef.current;
+        const res = await postJson<{ call: PublicCall }>("/api/call", {
+          message: msg,
+          call_id: callId ?? undefined,
+          caller_number: opts.number ?? callerNumber,
+        });
+        callIdRef.current = res.call.id;
+        await refresh(res.call.id);
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setSending(false);
+      }
+    },
+    [callerNumber, refresh],
+  );
+
+  const reset = () => {
+    callIdRef.current = null;
+    setState(null);
+    setScenario(null);
+    setScriptIdx(0);
+    setError(null);
+  };
+
+  const startScenario = async (s: Scenario) => {
+    callIdRef.current = null;
+    setState(null);
+    setScenario(s);
+    setCallerNumber(s.callerNumber);
+    setScriptIdx(1);
+    await send(s.messages[0], { newCall: true, number: s.callerNumber });
+  };
+
+  const nextLine = scenario && scriptIdx < scenario.messages.length ? scenario.messages[scriptIdx] : null;
+  const sendNextLine = async () => {
+    if (!nextLine) return;
+    setScriptIdx((i) => i + 1);
+    await send(nextLine);
+  };
+
+  const submitText = async () => {
+    const msg = text;
+    setText("");
+    await send(msg);
+  };
+
+  const call = state?.call;
+  const ended = call?.status === "ended" || call?.status === "callback";
+  const waitLeft =
+    call?.status === "waiting_staff" && call.transfer_requested_at
+      ? secondsLeft(new Date(Date.parse(call.transfer_requested_at) + STAFF_TIMEOUT_SEC * 1000).toISOString(), now)
+      : null;
+
+  return (
+    <main className="container wide stack">
+      <header>
+        <h1 className="page-title">AI 비서 시뮬레이터</h1>
+        <p className="muted" style={{ margin: 0 }}>
+          이 화면은 <strong>손님의 AI 비서</strong> 역할입니다. 매장에 전화를 걸면 콜패스가 받아 응대하고, 모든 행동은 정책 엔진이 판정합니다.
+          실제 전화망 대신 텍스트로 통화를 흉내 냅니다.
+        </p>
+      </header>
+
+      <div className="grid-sim">
+        <section className="stack">
+          <div className="card stack">
+            <h2 className="section-title">시연 시나리오</h2>
+            {scenarios.length === 0 && <p className="empty">불러오는 중…</p>}
+            {scenarios.map((s) => (
+              <div key={s.id} className="stack" style={{ gap: 6 }}>
+                <div>
+                  <strong>{s.title}</strong>
+                  <div className="small muted">{s.description}</div>
+                </div>
+                <button
+                  className={`btn ${s.id === "attack" ? "danger" : "primary"}`}
+                  onClick={() => void startScenario(s)}
+                  disabled={sending}
+                  data-testid={`scenario-${s.id}`}
+                >
+                  {s.title} 시작
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div className="card stack">
+            <h2 className="section-title">발신 정보</h2>
+            <label className="field">
+              <span>발신 번호 (시뮬레이션)</span>
+              <input
+                className="input"
+                value={callerNumber}
+                onChange={(e) => setCallerNumber(e.target.value)}
+                disabled={!!call}
+                maxLength={30}
+              />
+            </label>
+            <button className="btn" onClick={reset} data-testid="new-call">
+              새 통화 (끊고 다시 걸기)
+            </button>
+          </div>
+        </section>
+
+        <section className="card stack" aria-live="polite">
+          <div className="row">
+            <h2 className="section-title" style={{ margin: 0 }}>
+              통화
+            </h2>
+            {call && <CallStatusChip status={call.status} />}
+            {call?.caller_type && (
+              <span className="chip s-muted">판별: {CALLER_TYPE_LABEL[call.caller_type] ?? call.caller_type}</span>
+            )}
+            <span className="spacer" />
+            {call && <span className="small muted mono">#{call.id.slice(0, 8)} · {call.turn_count}턴</span>}
+          </div>
+
+          {waitLeft !== null && (
+            <div className="alert ringing" data-testid="waiting-staff">
+              직원 연결을 기다리는 중입니다… <strong>{waitLeft}초</strong> 안에 직원이 받지 않으면 콜백으로 전환됩니다.
+            </div>
+          )}
+          {call?.status === "callback" && (
+            <div className="alert" data-testid="callback-notice">
+              직원이 받지 못해 <strong>콜백 요청</strong>으로 남겼습니다. 매장에서 다시 연락합니다.
+            </div>
+          )}
+
+          {state ? (
+            <Timeline transcript={state.call.transcript} actions={state.actions} callerLabel="AI 비서 (나)" />
+          ) : (
+            <p className="empty">왼쪽에서 시나리오를 시작하거나, 아래에 직접 첫 마디를 입력해 전화를 거세요.</p>
+          )}
+
+          {error && (
+            <p role="alert" style={{ color: "var(--danger)", margin: 0 }}>
+              {error}
+            </p>
+          )}
+
+          {nextLine && !ended && (
+            <div className="card stack" style={{ background: "var(--bg)" }}>
+              <div className="small muted">다음 대사 ({scenario?.title})</div>
+              <div>{nextLine}</div>
+              <div className="row">
+                <button className="btn primary" onClick={() => void sendNextLine()} disabled={sending} data-testid="send-next">
+                  다음 대사 보내기
+                </button>
+              </div>
+            </div>
+          )}
+
+          {ended ? (
+            <div className="row">
+              <span className="muted">통화가 끝났습니다.</span>
+              <button className="btn primary" onClick={reset}>
+                새 통화
+              </button>
+            </div>
+          ) : (
+            <div className="stack" style={{ gap: 8 }}>
+              <label className="field">
+                <span>{call ? "AI 비서로 직접 말하기" : "직접 입력으로 전화 걸기 (첫 마디)"}</span>
+                <textarea
+                  className="input"
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      void submitText();
+                    }
+                  }}
+                  placeholder="예) 안녕하세요, AI 비서 '헬로비서'입니다. 내일 저녁 7시에 2명 예약 가능할까요?"
+                  maxLength={1000}
+                  data-testid="caller-input"
+                />
+              </label>
+              <div className="row">
+                <span className="small muted">Enter 보내기 · Shift+Enter 줄바꿈</span>
+                <span className="spacer" />
+                <button className="btn primary" onClick={() => void submitText()} disabled={sending || !text.trim()} data-testid="send">
+                  {sending ? "응답 기다리는 중…" : "보내기"}
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+    </main>
+  );
+}

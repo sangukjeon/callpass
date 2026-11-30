@@ -109,6 +109,8 @@ export interface TranscriptEntry {
   at: string;
   role: "caller" | "callpass" | "staff" | "system";
   text: string;
+  /** 이 발화 직전에 내려진 정책 판정(actions_log.id). 화면에서 턴별 판정을 정확히 보여주기 위함 */
+  action_ids?: string[];
 }
 
 export interface CallbackInfo {

@@ -3,6 +3,7 @@
 import { NextResponse } from "next/server";
 import { handleCallerMessage } from "@/lib/call-engine";
 import { badRequest, errorResponse, optionalString, readJson } from "@/lib/http";
+import { notifyChange } from "@/lib/realtime";
 
 export async function POST(req: Request) {
   const body = await readJson(req);
@@ -15,6 +16,7 @@ export async function POST(req: Request) {
       storeId: optionalString(body.store_id),
       callerNumber: optionalString(body.caller_number),
     });
+    await notifyChange(result.call.store_id, "call");
     return NextResponse.json(result);
   } catch (err) {
     return errorResponse(err);

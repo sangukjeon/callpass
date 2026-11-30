@@ -3,10 +3,15 @@
 // 사용법: npm run build && npm start  (다른 터미널)  →  node scripts/smoke-api.mjs [BASE_URL]
 const BASE = process.argv[2] || process.env.BASE_URL || "http://localhost:3000";
 
+const PASSCODE = process.env.DASHBOARD_PASSCODE || "";
+
 async function api(path, body) {
+  const headers = {};
+  if (body) headers["content-type"] = "application/json";
+  if (PASSCODE) headers["x-callpass-passcode"] = PASSCODE;
   const res = await fetch(`${BASE}${path}`, {
     method: body ? "POST" : "GET",
-    headers: body ? { "content-type": "application/json" } : undefined,
+    headers,
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json();

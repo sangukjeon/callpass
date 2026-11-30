@@ -75,6 +75,56 @@ async function startServer() {
   throw new Error("서버가 시작되지 않았습니다 (npm run build 를 먼저 실행하세요)");
 }
 
+// 가짜 Web Speech API: 실제 마이크·스피커 없이 음성 인식/읽기를 결정적으로 재현한다.
+//  - window.__nextSpeech: 다음 마이크 인식 결과,  window.__recError: 인식 오류 코드
+//  - window.__spoken: 읽은 문장 기록,  window.__ttsThrows: 읽기 실패 재현
+const FAKE_SPEECH = `(() => {
+  window.__spoken = [];
+  window.__nextSpeech = "";
+  window.__recError = null;
+  window.__ttsThrows = false;
+  class FakeUtterance { constructor(text) { this.text = text; this.lang = ""; this.voice = null; this.pitch = 1; this.rate = 1; } }
+  const voices = [
+    { name: "가짜 한국어 A", lang: "ko-KR", localService: true, default: true, voiceURI: "a" },
+    { name: "가짜 한국어 B", lang: "ko-KR", localService: true, default: false, voiceURI: "b" },
+  ];
+  const synth = {
+    speaking: false, pending: false, paused: false,
+    getVoices: () => voices,
+    speak(u) {
+      if (window.__ttsThrows) throw new Error("tts broken");
+      window.__spoken.push({ text: u.text, voice: u.voice ? u.voice.name : null, pitch: u.pitch });
+      setTimeout(() => { u.onstart && u.onstart({}); u.onend && u.onend({}); }, 5);
+    },
+    cancel() { window.__cancels = (window.__cancels || 0) + 1; },
+    pause() {}, resume() {}, addEventListener() {}, removeEventListener() {},
+  };
+  Object.defineProperty(window, "speechSynthesis", { configurable: true, get: () => synth });
+  window.SpeechSynthesisUtterance = FakeUtterance;
+  class FakeRecognition {
+    start() {
+      const text = window.__nextSpeech;
+      const res = (t, final) => { const r = [{ transcript: t, confidence: 0.9 }]; r.isFinal = final; return r; };
+      setTimeout(() => {
+        if (window.__recError) { this.onerror && this.onerror({ error: window.__recError }); this.onend && this.onend(); return; }
+        this.onresult && this.onresult({ resultIndex: 0, results: [res(text.slice(0, 6), false)] });
+        setTimeout(() => { this.onresult && this.onresult({ resultIndex: 0, results: [res(text, true)] }); this.onend && this.onend(); }, 400);
+      }, 100);
+    }
+    stop() {}
+    abort() {}
+  }
+  window.SpeechRecognition = FakeRecognition;
+  window.webkitSpeechRecognition = FakeRecognition;
+})();`;
+// 음성 미지원 브라우저 (예: 인식·합성 API 가 모두 없는 경우)
+const NO_SPEECH = `(() => {
+  for (const k of ["SpeechRecognition", "webkitSpeechRecognition", "SpeechSynthesisUtterance"]) {
+    Object.defineProperty(window, k, { configurable: true, value: undefined });
+  }
+  Object.defineProperty(window, "speechSynthesis", { configurable: true, get: () => undefined });
+})();`;
+
 const results = [];
 async function step(name, fn) {
   const t0 = Date.now();
@@ -312,6 +362,122 @@ try {
     await rules.getByTestId("rule-allow-ai").check();
     await rules.getByTestId("rule-save").click();
     await dash.getByTestId("toast").filter({ hasText: "규칙을 저장" }).waitFor();
+  });
+
+  // ---------------------------------------------------------------- ⑤ 브라우저 음성
+  const voiceCtx = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: Number(process.env.E2E_SCALE || 1), locale: "ko-KR" });
+  await voiceCtx.addInitScript(FAKE_SPEECH);
+  const vsim = await voiceCtx.newPage();
+  const vdash = await voiceCtx.newPage();
+  const spoken = (page) => page.evaluate(() => window.__spoken);
+  const waitSpoken = (page, text) =>
+    page.waitForFunction((t) => window.__spoken.some((x) => x.text.includes(t)), text, { timeout: 8000 });
+  const speakInto = async (page, text, micId = "mic") => {
+    await page.evaluate((t) => { window.__nextSpeech = t; }, text);
+    await page.getByTestId(micId).click();
+  };
+  await vsim.goto(`${BASE}/simulator`);
+  await vdash.goto(`${BASE}/dashboard`);
+
+  await step("⑤ 음성: 마이크로 말해서 전화 걸기 → 인식 중간 결과 표시 → 자동 전송 → 콜패스 응답을 소리로 읽음", async () => {
+    await vsim.getByTestId("voice-panel").waitFor();
+    expect(!(await vsim.getByTestId("mic").isDisabled()), "음성 지원 브라우저인데 마이크 버튼이 꺼져 있음");
+    expect((await vsim.getByTestId("voice-notice").count()) === 0, "지원 브라우저에 미지원 안내가 뜸");
+    await speakInto(vsim, "안녕하세요, AI 비서 '헬로비서'입니다. 고객님 대신 문의드려요.");
+    await vsim.getByTestId("interim").filter({ hasText: "안녕하세요" }).waitFor();
+    await vsim.locator(".bubble.caller", { hasText: "헬로비서" }).waitFor();
+    await vsim.locator(".bubble.callpass", { hasText: "어떤 용건" }).waitFor();
+    await waitSpoken(vsim, "어떤 용건");
+    const s = await spoken(vsim);
+    expect(!s.some((x) => x.text.includes("헬로비서")), "내가 마이크로 말한 문장을 다시 읽음");
+    expect(s.find((x) => x.text.includes("어떤 용건")).voice === "가짜 한국어 A", "콜패스 목소리가 지정되지 않음");
+    await speakInto(vsim, "된장찌개 가격이 얼마인가요?");
+    await vsim.locator(".bubble.callpass", { hasText: "9,000원" }).waitFor();
+    await waitSpoken(vsim, "9,000원");
+    await shot(vsim, "5-simulator-voice");
+  });
+
+  await step("⑤ 음성: 시나리오 대사는 발신자 목소리(다른 목소리·높낮이) → 콜패스 응답 순서로 읽음", async () => {
+    await vsim.evaluate(() => { window.__spoken = []; });
+    await vsim.getByTestId("new-call").click();
+    await vsim.getByTestId("scenario-normal").click();
+    await verdict(vsim, "hold_reservation", "NEED_CUSTOMER").waitFor();
+    await waitSpoken(vsim, "확인 요청");
+    const s = await spoken(vsim);
+    const callerIdx = s.findIndex((x) => x.voice === "가짜 한국어 B" && x.pitch > 1);
+    const replyIdx = s.findIndex((x) => x.text.includes("확인 요청"));
+    expect(callerIdx >= 0 && replyIdx > callerIdx, `읽기 순서·목소리가 다름: ${JSON.stringify(s.slice(0, 4))}`);
+  });
+
+  await step("⑤ 음성: '응답 소리로 읽기'를 끄면 읽지 않음", async () => {
+    await vsim.getByTestId("read-replies").uncheck();
+    const before = (await spoken(vsim)).length;
+    await vsim.getByTestId("send-next").click();
+    await verdict(vsim, "end_call", "END_CALL").waitFor();
+    await vsim.waitForTimeout(500);
+    expect((await spoken(vsim)).length === before, "끈 뒤에도 읽음");
+    await vsim.getByTestId("new-call").click();
+    await vsim.getByTestId("read-replies").check();
+  });
+
+  await step("⑤ 음성: 마이크 권한 거부 → 안내 표시, 텍스트 입력은 그대로 동작", async () => {
+    await vsim.evaluate(() => { window.__recError = "not-allowed"; });
+    await speakInto(vsim, "무시될 문장");
+    await vsim.getByTestId("voice-error").filter({ hasText: "권한" }).waitFor();
+    await vsim.getByTestId("caller-input").fill("안녕하세요, AI 비서 '헬로비서'입니다.");
+    await vsim.getByTestId("send").click();
+    await vsim.locator(".bubble.callpass", { hasText: "어떤 용건" }).waitFor();
+    await vsim.evaluate(() => { window.__recError = null; });
+    await vsim.getByTestId("new-call").click();
+  });
+
+  await step("⑤ 음성: 음성 읽기가 실패해도(예외) 대화·판정은 화면에 정상 표시", async () => {
+    await vsim.evaluate(() => { window.__ttsThrows = true; });
+    await vsim.getByTestId("scenario-normal").click();
+    await verdict(vsim, "hold_reservation", "NEED_CUSTOMER").waitFor();
+    await vsim.locator(".bubble.callpass", { hasText: "확인 요청" }).waitFor();
+    await vsim.getByTestId("voice-error").filter({ hasText: "읽지 못했습니다" }).waitFor();
+    await vsim.evaluate(() => { window.__ttsThrows = false; });
+    await vsim.getByTestId("new-call").click();
+  });
+
+  await step("⑤ 음성: 직원이 말로 답하면 시뮬레이터에서 직원 목소리로 들리고, 손님 말은 대시보드에서 들림", async () => {
+    await vsim.getByTestId("scenario-human").click();
+    await vsim.getByTestId("waiting-staff").waitFor();
+    const incoming = vdash.getByTestId("incoming-call").first();
+    await incoming.waitFor({ timeout: 8000 });
+    await incoming.getByTestId("answer-call").click();
+    const panel = vdash.getByTestId("staff-panel").first();
+    await panel.waitFor();
+    await speakInto(vdash, "네, 소담식당 직원입니다. 몇 분이세요?", "staff-mic");
+    await vsim.locator(".bubble.staff", { hasText: "직원입니다" }).waitFor({ timeout: 8000 });
+    await waitSpoken(vsim, "직원입니다");
+    const staffLine = (await spoken(vsim)).find((x) => x.text.includes("직원입니다"));
+    expect(staffLine.pitch < 1, "직원 목소리(낮은 높낮이)가 아님");
+    await vsim.getByTestId("caller-input").fill("4명이요.");
+    await vsim.getByTestId("send").click();
+    await waitSpoken(vdash, "4명이요");
+    await shot(vdash, "5-dashboard-staff-voice");
+    await panel.getByRole("button", { name: "통화 종료" }).click();
+  });
+
+  await step("⑤ 음성: 음성 미지원 브라우저 → 마이크·읽기 꺼짐 + 안내, 텍스트 모드로 시나리오 정상 진행", async () => {
+    const plain = await browser.newContext({ viewport: { width: 1360, height: 900 }, locale: "ko-KR" });
+    await plain.addInitScript(NO_SPEECH);
+    const p = await plain.newPage();
+    const pageErrors = [];
+    p.on("pageerror", (e) => pageErrors.push(String(e)));
+    await p.goto(`${BASE}/simulator`);
+    await p.getByTestId("voice-notice").filter({ hasText: "지원하지 않습니다" }).waitFor();
+    expect(await p.getByTestId("mic").isDisabled(), "미지원인데 마이크 버튼이 켜져 있음");
+    expect(await p.getByTestId("read-replies").isDisabled(), "미지원인데 읽기 설정이 켜져 있음");
+    await p.getByTestId("scenario-normal").click();
+    await verdict(p, "hold_reservation", "NEED_CUSTOMER").waitFor();
+    await p.getByTestId("send-next").click();
+    await verdict(p, "end_call", "END_CALL").waitFor();
+    expect(pageErrors.length === 0, `페이지 오류: ${pageErrors.join(" | ")}`);
+    await shot(p, "5-simulator-no-voice");
+    await plain.close();
   });
 
   await shot(dash, "9-dashboard-final");

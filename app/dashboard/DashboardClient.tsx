@@ -20,6 +20,7 @@ import {
   Callbacks,
   Confirmations,
   DecisionLegend,
+  DemoReset,
   IncomingCall,
   PolicyEngine,
   Reservations,
@@ -210,6 +211,18 @@ export default function DashboardClient() {
   const saveRules = (patch: Partial<Store>) =>
     run(() => postJson("/api/dashboard/rules", { store_id: data.store.id, ...patch }, true), "규칙을 저장했어요");
   const decide = (id: string, decision: "approve" | "reject") => run(() => postJson(`/api/dashboard/actions/${id}`, { decision }, true));
+  const resetDemo = async () => {
+    try {
+      const r = await postJson<{ message?: string }>("/api/dashboard/reset", { store_id: data.store.id, confirm: "reset-demo" }, true);
+      setToast({ text: r.message ?? "시연 데이터를 처음 상태로 되돌렸어요", error: false });
+      setSelectedCall(null);
+      await load();
+      return true;
+    } catch (e) {
+      setToast({ text: (e as Error).message, error: true });
+      return false;
+    }
+  };
   const onTabKey = (e: React.KeyboardEvent, i: number) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     const next = TABS[(i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length].id;
@@ -337,6 +350,7 @@ export default function DashboardClient() {
           <div className="stack">
             <Rules store={data.store} onSave={saveRules} />
             <DecisionLegend />
+            <DemoReset onReset={resetDemo} />
           </div>
           <div className="stack">
             <StoreCard profile={data.profile} />

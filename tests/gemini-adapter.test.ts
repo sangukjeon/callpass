@@ -87,7 +87,26 @@ describe("Gemini 요청 형식", () => {
     expect(hold.parametersJsonSchema.type).toBe("object");
     expect(hold.parametersJsonSchema.additionalProperties).toBe(false);
     expect(hold.description).toBeTruthy();
-    expect(c.body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
+    // 기본(LLM_EFFORT=low)은 가장 빠른 생각 수준
+    expect(c.body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: "MINIMAL" });
+  });
+
+  it("생각 수준 옵션을 받지 않는 모델은 한 번 확인한 뒤 다음부터 처음부터 빼고 보낸다 (재시도 시간 절약)", async () => {
+    const unsupported = {
+      status: 400,
+      body: { error: { code: 400, message: "Thinking level is not supported for this model.", status: "INVALID_ARGUMENT" } },
+    };
+    const model = "gemini-3.5-flash-lite";
+    const a = fakeFetch([unsupported, { body: candidate([{ text: "네" }]) }]);
+    expect((await provider(a.fn, model).chat(params())).text).toBe("네");
+    expect(a.calls).toHaveLength(2);
+    expect(a.calls[0].body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: "MINIMAL" });
+    expect(a.calls[1].body.generationConfig.thinkingConfig).toBeUndefined();
+    // 새 제공사 객체(다음 요청)도 처음부터 빼고 한 번에
+    const b = fakeFetch([{ body: candidate([{ text: "네" }]) }]);
+    await provider(b.fn, model).chat(params());
+    expect(b.calls).toHaveLength(1);
+    expect(b.calls[0].body.generationConfig.thinkingConfig).toBeUndefined();
   });
 
   it("생각 수준(thinkingLevel)은 Gemini 3 이후 모델에만 보낸다", async () => {

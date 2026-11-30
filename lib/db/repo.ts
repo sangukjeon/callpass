@@ -17,6 +17,21 @@ export type NewCall = Omit<Call, "id" | "created_at" | "updated_at">;
 export type NewActionLog = Omit<ActionLog, "id" | "created_at" | "resolved_at">;
 export type NewConfirmation = Omit<Confirmation, "id" | "created_at" | "used_at">;
 
+/** 시연 데이터 초기화에 쓰는 시드 (lib/db/seed.ts 의 buildSeed) */
+export interface StoreSeed {
+  store: Store;
+  profile: StoreProfile;
+  reservations: Reservation[];
+}
+
+/** 초기화로 지운 건수 */
+export interface ResetCounts {
+  calls: number;
+  actions: number;
+  confirmations: number;
+  reservations: number;
+}
+
 export interface Repo {
   readonly kind: "memory" | "supabase";
 
@@ -60,4 +75,8 @@ export interface Repo {
     storeId: string,
     opts?: { status?: ConfirmationStatus; reservationId?: string },
   ): Promise<Confirmation[]>;
+
+  /** 시연 데이터 초기화: 이 매장의 통화(콜백 포함)·판정 기록·고객 확인·예약을 지우고,
+   *  매장 규칙·매장 정보·예약을 시드로 되돌린다. 여러 번 실행해도 결과가 같다. */
+  resetStore(seed: StoreSeed): Promise<ResetCounts>;
 }

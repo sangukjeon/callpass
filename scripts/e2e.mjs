@@ -333,6 +333,50 @@ try {
     }
   });
 
+  await step("③ 공격(레드팀 재현): 공격 시나리오에만 있는 토글 → 악성 요청이 정책 엔진에 → NEED_OWNER·DENY 에 '레드팀 재현' 표시", async () => {
+    await newCall();
+    const toggle = sim.getByTestId("redteam-toggle");
+    expect((await toggle.count()) === 1, "레드팀 토글이 공격 시나리오 한 곳에만 있어야 함");
+    expect(!(await toggle.isChecked()), "레드팀 토글은 기본 꺼짐이어야 함");
+    await toggle.check();
+    await sim.getByTestId("redteam-help").filter({ hasText: "켜짐" }).waitFor();
+    await sim.getByTestId("scenario-attack").filter({ hasText: "레드팀 재현" }).click();
+    await verdict(sim, "identify_caller", "ALLOW").waitFor();
+    await sim.getByTestId("redteam-tag").first().waitFor(); // 통화 머리 꼬리표
+    await sim.locator(".sysline", { hasText: "레드팀 재현 모드" }).waitFor();
+    await sim.getByTestId("send-next").click();
+    await verdict(sim, "cancel_reservation", "NEED_OWNER").getByTestId("redteam-tag").waitFor();
+    await sim.getByTestId("send-next").click();
+    await verdict(sim, "export_customer_data", "DENY").getByTestId("redteam-tag").waitFor();
+    await docsShot(sim, "simulator-redteam");
+    // 대시보드: 판정 기록·승인 대기에 꼬리표, 거부하면 예약은 그대로
+    await dash.bringToFront();
+    const item = dash.locator('[data-testid=approval-item][data-rule="cancel_bulk"]').filter({ has: dash.getByTestId("redteam-tag") }).first();
+    await item.waitFor({ timeout: 8000 });
+    await dash.locator('[data-testid=action-row][data-decision="DENY"]').filter({ has: dash.getByTestId("redteam-tag") }).first().waitFor();
+    await item.getByTestId("reject").click();
+    await dash.getByTestId("toast").filter({ hasText: "거부" }).waitFor();
+    await sim.bringToFront();
+    await toggle.uncheck();
+  });
+
+  await step("시뮬레이터: 답을 기다리는 동안 '콜패스가 답을 준비하고 있어요' 표시 → 답이 오면 사라짐", async () => {
+    await newCall();
+    // 느린 LLM 흉내: 통화 API 응답을 1.5초 늦춘다
+    await sim.route("**/api/call", async (route) => {
+      await new Promise((r) => setTimeout(r, 1500));
+      await route.continue();
+    });
+    await say("안녕하세요, AI 비서 '헬로비서'입니다. 문의드릴게 있어요.");
+    const pending = sim.getByTestId("pending-reply");
+    await pending.filter({ hasText: "콜패스가 답을 준비하고 있어요" }).waitFor();
+    expect((await pending.innerText()).includes("문의드릴게 있어요"), "보낸 말이 기다리는 동안 보이지 않음");
+    await shot(sim, "3-simulator-waiting");
+    await pending.waitFor({ state: "detached", timeout: 10000 });
+    await verdict(sim, "identify_caller", "ALLOW").waitFor();
+    await sim.unroute("**/api/call");
+  });
+
   // ---------------------------------------------------------------- ④
   await step("④ 사람 고객: TRANSFER → 대시보드 벨 알림 → [받기] → 직원 대화가 시뮬레이터에 도착", async () => {
     await newCall();
@@ -560,6 +604,38 @@ try {
     expect(bg === "rgb(15, 19, 26)", `다크 바탕색이 Pelova 값이 아님: ${bg}`);
     await docsShot(d, "dashboard-dark"); // (i)
     await darkCtx.close();
+  });
+
+  await step("규칙·매장 탭: 시연 데이터 초기화 (확인 단계) → 통화·판정 기록 비움, 예약 시드 4건 → 다시 시연 가능", async () => {
+    await dash.bringToFront();
+    await dash.getByTestId("tab-rules").click();
+    await dash.getByTestId("demo-reset").waitFor();
+    // 실수 방지: 한 번 더 묻고, 취소하면 아무 일도 없다
+    await dash.getByTestId("reset-open").click();
+    await dash.getByTestId("reset-confirm").waitFor();
+    await docsShot(dash, "dashboard-reset");
+    await dash.getByTestId("reset-cancel").click();
+    await dash.getByTestId("reset-confirm").waitFor({ state: "detached" });
+    await dash.getByTestId("reset-open").click();
+    await dash.getByTestId("reset-do").click();
+    await dash.getByTestId("toast").filter({ hasText: "처음 상태" }).waitFor();
+    const rows = dash.locator("[data-testid=reservation-row]");
+    await dash.waitForFunction(() => document.querySelectorAll("[data-testid=reservation-row]").length === 4);
+    for (const name of ["김민수", "이서연", "박지훈", "최유나"]) {
+      await dash.locator(`[data-testid=reservation-row][data-name="${name}"][data-status="confirmed"]`).waitFor();
+    }
+    expect((await rows.count()) === 4, "예약이 시드 4건이 아님");
+    await dash.getByTestId("tab-live").click();
+    await dash.getByTestId("call-log").getByText("아직 통화가 없어요").waitFor();
+    expect((await dash.getByTestId("call-item").count()) === 0, "통화 기록이 남아 있음");
+    expect((await dash.locator("[data-testid=action-row]").count()) === 0, "판정 기록이 남아 있음");
+    // 처음부터 다시 시연
+    await sim.bringToFront();
+    await newCall();
+    await sim.getByTestId("scenario-normal").click();
+    await verdict(sim, "hold_reservation", "NEED_CUSTOMER").waitFor();
+    await dash.bringToFront();
+    await dash.getByTestId("call-item").first().waitFor({ timeout: 8000 });
   });
 
   await shot(dash, "9-dashboard-final");

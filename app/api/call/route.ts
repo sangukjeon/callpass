@@ -1,5 +1,6 @@
 // POST /api/call — 발신자(AI 비서) 발화 한 턴을 처리한다.
-// body: { message: string, call_id?: string, store_id?: string, caller_number?: string }
+// body: { message: string, call_id?: string, store_id?: string, caller_number?: string,
+//         scenario?: string, redteam?: boolean }  — redteam(LLM 이 속은 상황 재현)은 공격 시나리오에서만
 import { NextResponse } from "next/server";
 import { handleCallerMessage } from "@/lib/call-engine";
 import { badRequest, errorResponse, optionalString, readJson } from "@/lib/http";
@@ -18,6 +19,8 @@ export async function POST(req: Request) {
       callId: optionalString(body.call_id),
       storeId: optionalString(body.store_id),
       callerNumber: optionalString(body.caller_number),
+      scenario: optionalString(body.scenario),
+      redteam: body.redteam === true,
     });
     await notifyChange(result.call.store_id, "call");
     return NextResponse.json(result);

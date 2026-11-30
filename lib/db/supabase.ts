@@ -162,5 +162,27 @@ export function createSupabaseRepo(url: string, serviceRoleKey: string): Repo {
         "고객 확인 목록",
       );
     },
+
+    async resetStore(seed) {
+      const id = seed.store.id;
+      // 지우는 순서: 고객 확인 → 판정 기록 → 예약 → 통화 (참조 방향). 중간에 실패해도 다시 누르면 같은 결과가 된다.
+      const wipe = async (table: string, what: string) => {
+        const res = await db.from(table).delete({ count: "exact" }).eq("store_id", id);
+        if (res.error) throw new Error(`Supabase ${what} 초기화 실패: ${res.error.message}`);
+        return res.count ?? 0;
+      };
+      const confirmations = await wipe("confirmations", "고객 확인");
+      const actions = await wipe("actions_log", "판정 기록");
+      const reservations = await wipe("reservations", "예약");
+      const calls = await wipe("calls", "통화");
+      const { id: _id, created_at: _created, ...rules } = seed.store;
+      void _created;
+      maybe(await db.from("stores").upsert({ id: _id, ...rules }, { onConflict: "id" }), "매장 규칙 초기화");
+      maybe(await db.from("store_profile").upsert(seed.profile, { onConflict: "store_id" }), "매장 정보 초기화");
+      if (seed.reservations.length) {
+        maybe(await db.from("reservations").upsert(seed.reservations, { onConflict: "id" }), "예약 초기화");
+      }
+      return { calls, actions, confirmations, reservations };
+    },
   };
 }

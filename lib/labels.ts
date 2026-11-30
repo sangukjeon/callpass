@@ -1,6 +1,6 @@
 // 화면 표시용 한국어 라벨·색 묶음(tone) (서버·브라우저 공용)
 // tone: success | info | warn | violet | neutral | danger  → app/globals.css 의 .tone-* (대비 4.5:1 이상)
-import type { CallStatus, Decision, ReservationStatus } from "./types";
+import type { CallStatus, Decision, ReservationStatus, TranscriptEntry } from "./types";
 
 export type Tone = "success" | "info" | "warn" | "violet" | "neutral" | "danger";
 
@@ -81,3 +81,23 @@ export const RESERVATION_STATUS_TONE: Record<ReservationStatus, Tone> = {
 };
 
 export const CALLER_TYPE_LABEL: Record<string, string> = { ai: "AI 비서", human: "사람", unsure: "불확실" };
+
+/** 레드팀 재현(LLM 이 속은 상황 재현) 판정 기록 표시 */
+export const REDTEAM_LABEL = "레드팀 재현";
+const REDTEAM_PREFIX = `${REDTEAM_LABEL} · `;
+
+export function redTeamReason(reason: string): string {
+  return reason.startsWith(REDTEAM_PREFIX) ? reason : `${REDTEAM_PREFIX}${reason}`;
+}
+
+/** 판정 이유에서 레드팀 표시를 떼어 낸다 → 화면은 따로 꼬리표로 보여 준다 */
+export function splitRedTeam(reason: string): { redteam: boolean; text: string } {
+  return reason.startsWith(REDTEAM_PREFIX)
+    ? { redteam: true, text: reason.slice(REDTEAM_PREFIX.length) }
+    : { redteam: false, text: reason };
+}
+
+/** 레드팀 재현 통화인지: 통화 기록 맨 앞의 안내 문장으로 알아본다 (lib/redteam.ts 의 REDTEAM_NOTE) */
+export function isRedTeamCall(call: { transcript: TranscriptEntry[] }): boolean {
+  return call.transcript.some((e) => e.role === "system" && e.text.startsWith(`${REDTEAM_LABEL} 모드`));
+}

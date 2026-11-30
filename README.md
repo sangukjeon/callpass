@@ -19,7 +19,16 @@
 AI 비서가 매장에 건 **예약 전화**를 콜패스가 받아 분류·응대하고, **위험한 행동은 정책 엔진이 막는** 웹앱이에요.
 AI·SW 창의융합 경진대회 시연용 MVP이고, 실제 전화망 대신 웹 화면의 글자로 통화를 흉내 내요. 지원 브라우저에서는 **브라우저 음성**(말하기·듣기)도 쓸 수 있어요.
 
-> 진행 단계: PR1 스키마·정책 엔진·통화 API → PR2 화면 → PR3 매장 자동 세팅 → PR4 브라우저 음성 → **PR5 (현재)** 대시보드·공통 디자인 다듬기
+> 진행 단계: PR1 스키마·정책 엔진·통화 API → PR2 화면 → PR3 매장 자동 세팅 → PR4 브라우저 음성 → PR5 대시보드·공통 디자인 → PR6 Gemini → PR7 배포 시연 반영(날짜·레드팀 재현·초기화·속도) → PR8 발신자 머리글 → **PR9 (현재)** 시연 영상
+
+### 시연 영상 (예선 제출용)
+
+**[docs/demo/callpass-demo.mp4](docs/demo/callpass-demo.mp4)** — 2분 21초 · 1920×1080 · H.264 · 한국어 자막 · 소리 없음
+
+- 배포 사이트(https://callpass-iota.vercel.app)를 **실제 연결**(Supabase + Gemini `gemini-3.5-flash-lite`)로 녹화했어요. 화면 위쪽에 "실제 연결" 표시가 보여요.
+- 장면: 시작 카드 → ① 매장 세팅(Gemini가 예시 메뉴판·영업시간 사진 인식 → 냉면 추가 → 승인) → ② 정상 예약(허용·허용·고객 확인 → QR → 휴대폰 승인 → 확정) → ③ 공격 차단(**레드팀 재현**: 사장님 승인 대기·거부, 실제 취소 0건) → ④ 사람 손님(직원 연결 → 전화 받기 → 직원 대화) → 마무리 카드
+- 화면 내용은 실제 앱 그대로예요. 덧붙인 것은 커서·클릭 표시·자막뿐이고, LLM 응답을 기다리는 시간만 잘라 줄였어요. 고객 확인은 휴대폰 크기(390×844) 화면을 따로 녹화해 휴대폰 틀 안에 넣었어요.
+- 다시 만드는 방법은 아래 "5) 시연 영상 다시 만들기"를 보세요. 장면별 확인용 캡처는 `docs/demo/frames/`에 있어요.
 
 ### 시연 화면 (발표·패널용, `docs/screenshots/`)
 
@@ -257,6 +266,44 @@ npm run build && npm run e2e:docs
 2. **Settings → Environment Variables**에 아래 환경 변수를 넣습니다.
    - Vercel 서버리스에서는 메모리 저장소가 요청마다 초기화될 수 있으니, **배포할 때는 Supabase 환경 변수가 필수**입니다.
 
+### 5) 시연 영상 다시 만들기
+
+`scripts/record-demo.mjs`가 실제 화면을 Playwright로 녹화하고 ffmpeg로 이어 붙여 `docs/demo/callpass-demo.mp4`를 만들어요.
+
+**준비물**
+
+- `ffmpeg`(libx264 포함). 녹화에는 Playwright Chromium을 쓰며, `channel: "chromium"`(새 헤드리스)으로 띄웁니다.
+
+**배포 사이트(실제 연결)로 녹화**
+
+```bash
+NODE_USE_ENV_PROXY=1 node scripts/record-demo.mjs --base https://callpass-iota.vercel.app
+```
+
+**로컬(데모 모드)로 녹화**: `next start`를 직접 띄워요 (메모리 저장소 + 규칙 기반 데모 LLM).
+
+```bash
+npm run build && node scripts/record-demo.mjs
+```
+
+- **옵션**:
+  - `--out <mp4 경로>` (기본 `docs/demo/callpass-demo.mp4`)
+  - `--work <작업 폴더>` (기본 `test-results/demo`: 원본 녹화·토막·`summary.json`)
+  - `--frames <폴더>` (기본 `docs/demo/frames`: 장면별 확인용 캡처)
+  - `--no-reset`
+- **환경 변수**:
+  - `DEMO_PASSCODE`: 대시보드 비밀번호(`DASHBOARD_PASSCODE`)를 설정한 사이트일 때.
+  - `NODE_USE_ENV_PROXY=1`: 회사·클라우드처럼 HTTPS 프록시를 거치는 환경에서 Node의 `fetch`가 프록시를 쓰게 할 때 (Node 22.21 이상).
+- **녹화 전후 초기화**: 녹화 전과 끝난 뒤에 `POST /api/dashboard/reset {"confirm":"reset-demo"}`로 시연 데이터를 초기화해요.
+- **Gemini 사용량**: 녹화 한 번에 LLM 호출은 5번 안팎이에요 (사진 인식 1, 정상 예약 첫 턴 약 3, 사람 손님 판별 1). ③ 공격은 레드팀 재현이라 LLM을 부르지 않아요. 자동 재시도는 하지 않고, ②에서 임시 예약이 한 번에 잡히지 않을 때만 손님이 한 마디를 더 해요(최대 2번).
+- **편집 규칙**:
+  - 페이지마다 따로 녹화하고, 어느 페이지의 몇 초부터 몇 초까지를 넣을지 기록해 순서대로 잘라 붙여요.
+  - 잘라 내는 것은 LLM 응답을 기다리는 시간뿐이에요. "답을 준비하고 있어요" 표시를 1.6초 보여 준 뒤 그 사이를 잘라요.
+  - 시작·마무리 카드와 휴대폰 틀 그림만 따로 그려 넣어요.
+- **화면 위 덧붙임**: 커서·클릭 표시·자막은 페이지 맨 위에 클릭을 막지 않는 층(`pointer-events:none`)으로 올려요. 시뮬레이터·직원 패널의 소리 읽기는 꺼요.
+- **선명도**: 앱 CSS의 `color-scheme` 때문에 Chromium이 화면 배율을 무시하고 1440×810으로만 녹화하는 일이 있어, 브라우저 실행 옵션(`--force-device-scale-factor`)으로 배율을 고정해 1920×1080 실제 해상도로 녹화해요.
+- **2분 30초 제한**: 결과가 2분 30초를 넘으면 영상을 만들지 않고 멈춰요.
+
 ## 환경 변수
 
 비밀값은 환경 변수로만 읽습니다. `.env.example`에는 이름만 적혀 있고, 실제 값은 `.env.local` 또는 Vercel에만 넣으세요.
@@ -420,7 +467,8 @@ lib/setup-samples.ts    데모 모드용 예시 사진 정답표 (SHA-256)
 lib/voice.ts            브라우저 음성 순수 로직 (지원 감지, 오류 안내, 문장 나누기, 목소리 고르기)
 lib/stats.ts            대시보드 통계 (actions_log·calls 에서 계산)
 lib/labels.ts           판정·상태 한국어 라벨과 색 묶음(tone)
-docs/screenshots/       시연 캡처 (a)~(i), before/ 는 PR5 이전 대시보드
+docs/screenshots/       시연 캡처 (a)~(k), before/ 는 PR5 이전 대시보드
+docs/demo/              시연 영상 callpass-demo.mp4 + 장면별 확인용 캡처 frames/
 public/samples/         예시 메뉴판·영업시간 사진 (가상 매장, scripts/make-sample-images.mjs 로 생성)
 lib/availability.ts     영업시간·좌석 기반 예약 가능 여부
 lib/db/                 저장소 (Supabase / 메모리) + 시드
@@ -429,6 +477,7 @@ supabase/schema.sql     테이블 6개 + RLS + 시드
 tests/                  Vitest 테스트
 scripts/smoke-api.mjs   실행 중인 서버 대상 시나리오 점검 (HTTP)
 scripts/e2e.mjs         브라우저 E2E (Playwright, 시나리오 ①~④ + 음성(가짜 Web Speech API 주입))
+scripts/record-demo.mjs 시연 영상 녹화·편집 (Playwright 화면 녹화 + ffmpeg, 커서·클릭 표시·자막)
 ```
 
 ## 데이터베이스 (테이블 6개)

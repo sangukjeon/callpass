@@ -566,7 +566,12 @@ export interface GeminiOptions {
   retryDelayMs?: number;
 }
 
-const THINKING_LEVEL: Record<Effort, string> = { low: "LOW", medium: "MEDIUM", high: "HIGH" };
+/** LLM_EFFORT → Gemini 생각 수준. 전화 응대는 빠른 응답이 중요해 기본(low)은 가장 빠른 MINIMAL 이다. */
+const THINKING_LEVEL: Record<Effort, string> = { low: "MINIMAL", medium: "MEDIUM", high: "HIGH" };
+/** 통화 한 번(LLM 호출 하나)의 응답 시간 한도. 넘기면 직원 연결로 넘긴다 */
+export const GEMINI_CHAT_TIMEOUT_MS = 25_000;
+/** 생각 수준 옵션을 받지 않는다고 확인된 모델 — 다음부터는 처음부터 빼고 보낸다 (재시도로 시간을 쓰지 않게) */
+const noThinkingConfig = new Set<string>();
 
 export class GeminiProvider implements LLMProvider {
   readonly name = "gemini";
@@ -580,8 +585,9 @@ export class GeminiProvider implements LLMProvider {
     this.model = model.replace(/^models\//, "");
   }
 
-  /** thinkingLevel 은 Gemini 3 이후 모델만 받는다 (그 외 모델에는 보내지 않음) */
+  /** thinkingLevel 은 Gemini 3 이후 모델만 받는다 (그 외 모델·받지 않는다고 확인된 모델에는 보내지 않음) */
   private get thinkingLevel(): string | null {
+    if (noThinkingConfig.has(this.model)) return null;
     const m = /^gemini-(\d+)/.exec(this.model);
     if ((m && Number(m[1]) >= 3) || /^gemini-[a-z-]+-latest$/.test(this.model)) return THINKING_LEVEL[this.effort];
     return null;
@@ -631,13 +637,23 @@ export class GeminiProvider implements LLMProvider {
     }
   }
 
-  /** 400(지원하지 않는 옵션·스키마)이면 simpler 요청으로 한 번 더. 그 밖의 오류는 쉬운 말 LLMError 로. */
-  private async generate(body: unknown, timeoutMs: number, simpler?: unknown): Promise<GeminiResponse> {
+  /** 400(지원하지 않는 옵션·스키마)이면 simpler 요청으로 한 번 더. 그 밖의 오류는 쉬운 말 LLMError 로.
+   *  simpler 로 성공하면 onSimplerOk 를 불러, 다음 요청부터 처음부터 단순하게 보낼 수 있게 한다. */
+  private async generate(
+    body: unknown,
+    timeoutMs: number,
+    simpler?: unknown,
+    onSimplerOk?: () => void,
+  ): Promise<GeminiResponse> {
     try {
       return await this.post(body, timeoutMs);
     } catch (err) {
       if (err instanceof GeminiHttpError) {
-        if (simpler !== undefined && err.compatProblem) return this.generate(simpler, timeoutMs);
+        if (simpler !== undefined && err.compatProblem) {
+          const data = await this.generate(simpler, timeoutMs);
+          onSimplerOk?.();
+          return data;
+        }
         throw new LLMError(redactSecrets(geminiErrorMessage(err.status, err.body, this.model), [this.opts.apiKey]), this.name);
       }
       if (err instanceof LLMError) throw err;
@@ -656,9 +672,9 @@ export class GeminiProvider implements LLMProvider {
       ...base,
       generationConfig: { maxOutputTokens: 8000, ...(level ? { thinkingConfig: { thinkingLevel: level } } : {}) },
     };
-    // thinkingConfig 를 받지 않는 모델이면 빼고 한 번 더
+    // thinkingConfig 를 받지 않는 모델이면 빼고 한 번 더 (성공하면 이 모델은 다음부터 처음부터 뺀다)
     const simpler = level ? { ...base, generationConfig: { maxOutputTokens: 8000 } } : undefined;
-    const data = await this.generate(body, 60_000, simpler);
+    const data = await this.generate(body, GEMINI_CHAT_TIMEOUT_MS, simpler, () => noThinkingConfig.add(this.model));
     return parseGeminiResponse(data, this.name);
   }
 

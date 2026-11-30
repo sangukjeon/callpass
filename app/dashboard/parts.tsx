@@ -13,6 +13,7 @@ import {
   PhoneMissed,
   PhoneOff,
   QrCode,
+  RotateCcw,
   Send,
   ShieldCheck,
   SlidersHorizontal,
@@ -25,10 +26,10 @@ import type { PublicCall } from "@/lib/call-engine";
 import type { DashboardStats } from "@/lib/stats";
 import type { ActionLog, Decision, Reservation, Store } from "@/lib/types";
 import { DECISIONS } from "@/lib/types";
-import { CALLER_TYPE_LABEL, DECISION_LABEL, DECISION_MEANING, toolLabel } from "@/lib/labels";
+import { CALLER_TYPE_LABEL, DECISION_LABEL, DECISION_MEANING, isRedTeamCall, toolLabel } from "@/lib/labels";
 import Timeline from "../components/Timeline";
 import QrLink from "../components/QrLink";
-import { CallStatusChip, DecisionChip, ReservationStatusChip } from "../components/Chips";
+import { CallStatusChip, DecisionChip, ReasonText, RedTeamTag, ReservationStatusChip } from "../components/Chips";
 import { formatClock, formatTime24, postJson, secondsLeft } from "../components/client-utils";
 import { MicButton, usePersistentToggle, useRecognition, useSpeaker, useVoiceSupport, VoiceBoundary } from "../components/voice";
 
@@ -115,7 +116,7 @@ export function Approvals({ items, onDecide }: { items: ApprovalItem[]; onDecide
               <span className="task-meta">{formatClock(action.created_at)}</span>
             </div>
             <p className="task-meta" style={{ marginTop: 6, color: "var(--text)" }}>
-              {action.reason}
+              <ReasonText reason={action.reason} />
             </p>
             {bulk && (
               <div className="warn-box small" style={{ marginTop: 8 }} data-testid="bulk-warning">
@@ -354,6 +355,7 @@ export function CallDetail({ call, actions }: { call: PublicCall | null; actions
           통화 내용
         </h2>
         {call && <CallStatusChip status={call.status} />}
+        {call && isRedTeamCall(call) && <RedTeamTag />}
         {call && (
           <span className="task-meta">
             {call.caller_type ? CALLER_TYPE_LABEL[call.caller_type] : "판별 전"}
@@ -404,6 +406,7 @@ export function CallList({
               <button className="call-row" onClick={() => onSelect(c.id)} aria-current={selectedId === c.id}>
                 <span className="task-meta num">{formatClock(c.created_at)}</span>
                 <CallStatusChip status={c.status} />
+                {isRedTeamCall(c) && <RedTeamTag />}
                 <span className="who">
                   {c.caller_type ? CALLER_TYPE_LABEL[c.caller_type] : "판별 전"}
                   {c.service_name ? ` · ${c.service_name}` : ""}
@@ -464,7 +467,9 @@ export function ActionFeed({ actions, limit = 60 }: { actions: ActionLog[]; limi
                   <td>
                     <DecisionChip decision={a.decision} />
                   </td>
-                  <td className="small">{a.reason}</td>
+                  <td className="small">
+                    <ReasonText reason={a.reason} />
+                  </td>
                   <td className="small" style={{ whiteSpace: "nowrap" }}>
                     {ACTION_STATUS_LABEL[a.status] ?? a.status}
                   </td>
@@ -686,6 +691,59 @@ export function DecisionLegend() {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/** [규칙·매장] 탭: 시연 데이터 초기화 (사장님 전용 — 비밀번호를 설정했으면 그 보호를 받는다) */
+export function DemoReset({ onReset }: { onReset: () => Promise<boolean> }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (asking) confirmRef.current?.focus();
+  }, [asking]);
+  const doReset = async () => {
+    setBusy(true);
+    const ok = await onReset();
+    setBusy(false);
+    if (ok) setAsking(false);
+  };
+  return (
+    <section className="side-card stack" style={{ gap: 12 }} data-testid="demo-reset" aria-labelledby="demo-reset-title">
+      <h2 id="demo-reset-title" style={{ marginBottom: 0 }}>
+        <RotateCcw size={18} aria-hidden="true" />
+        시연 데이터 초기화
+      </h2>
+      <p className="small" style={{ margin: 0 }}>
+        시연을 처음부터 다시 할 때 써요. <strong>통화·판정 기록·고객 확인·콜백</strong>을 지우고,{" "}
+        <strong>예약·매장 정보·규칙</strong>을 처음(시드) 상태로 되돌려요. 예약 날짜는 오늘 기준으로 다시 잡혀요.
+      </p>
+      {!asking ? (
+        <div>
+          <button className="btn tone-danger-text" onClick={() => setAsking(true)} data-testid="reset-open">
+            <RotateCcw size={16} aria-hidden="true" />
+            시연 데이터 초기화하기
+          </button>
+        </div>
+      ) : (
+        <div className="warn-box small" role="alertdialog" aria-labelledby="reset-ask" data-testid="reset-confirm">
+          <TriangleAlert size={18} aria-hidden="true" />
+          <div className="stack" style={{ gap: 8 }}>
+            <span id="reset-ask">
+              <strong>정말 초기화할까요?</strong> 지운 기록은 되돌릴 수 없어요. 매장 세팅에서 승인한 매장 정보도 시연용 기본값으로 바뀌어요.
+            </span>
+            <div className="row">
+              <button ref={confirmRef} className="btn danger small" onClick={() => void doReset()} disabled={busy} data-testid="reset-do">
+                {busy ? "초기화하는 중…" : "네, 초기화할게요"}
+              </button>
+              <button className="btn small" onClick={() => setAsking(false)} disabled={busy} data-testid="reset-cancel">
+                취소
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

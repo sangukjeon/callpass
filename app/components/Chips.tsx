@@ -2,6 +2,7 @@
 import {
   Ban,
   CircleCheck,
+  FlaskConical,
   PhoneForwarded,
   PhoneOff,
   Smartphone,
@@ -16,6 +17,8 @@ import {
   DECISION_TONE,
   RESERVATION_STATUS_LABEL,
   RESERVATION_STATUS_TONE,
+  REDTEAM_LABEL,
+  splitRedTeam,
 } from "@/lib/labels";
 
 export const DECISION_ICON: Record<Decision, LucideIcon> = {
@@ -55,5 +58,30 @@ export function ReservationStatusChip({ status }: { status: ReservationStatus })
     <span className={`tag tone-${RESERVATION_STATUS_TONE[status]}`} data-reservation-status={status}>
       {RESERVATION_STATUS_LABEL[status]}
     </span>
+  );
+}
+
+/** "레드팀 재현" 꼬리표: 실제 LLM 이 아니라 서버 각본이 만든 악성 요청임을 분명히 표시 */
+export function RedTeamTag() {
+  return (
+    <span className="tag tone-danger" data-testid="redteam-tag" title="LLM 이 속은 상황을 서버 각본으로 재현한 시연용 요청이에요">
+      <FlaskConical aria-hidden="true" />
+      {REDTEAM_LABEL}
+    </span>
+  );
+}
+
+/** 판정 이유: 레드팀 재현 표시는 꼬리표로 떼어 보여 준다 */
+export function ReasonText({ reason }: { reason: string }) {
+  const { redteam, text } = splitRedTeam(reason);
+  return (
+    <>
+      {redteam && (
+        <>
+          <RedTeamTag />{" "}
+        </>
+      )}
+      {text}
+    </>
   );
 }

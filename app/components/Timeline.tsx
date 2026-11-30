@@ -2,7 +2,7 @@
 import { Bot, Headset, PhoneCall } from "lucide-react";
 import type { Decision, TranscriptEntry } from "@/lib/types";
 import { toolLabel } from "@/lib/labels";
-import { DecisionChip } from "./Chips";
+import { DecisionChip, ReasonText } from "./Chips";
 
 export interface TimelineAction {
   id: string;
@@ -39,7 +39,7 @@ export default function Timeline({
               <div key={a.id} className="verdict" data-testid="verdict" data-tool={a.tool} data-decision={a.decision}>
                 <DecisionChip decision={a.decision} />
                 <span>
-                  <span className="tool">{toolLabel(a.tool)}</span> · {a.reason}
+                  <span className="tool">{toolLabel(a.tool)}</span> · <ReasonText reason={a.reason} />
                 </span>
               </div>
             ))}

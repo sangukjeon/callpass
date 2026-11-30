@@ -101,3 +101,29 @@ export function formatKoreanTime(time: string): string {
   const hour12 = h % 12 === 0 ? 12 : h % 12;
   return `${period} ${hour12}시${m ? ` ${m}분` : ""}`;
 }
+
+const WEEKDAY_FULL_KO: Record<Weekday, string> = {
+  mon: "월요일",
+  tue: "화요일",
+  wed: "수요일",
+  thu: "목요일",
+  fri: "금요일",
+  sat: "토요일",
+  sun: "일요일",
+};
+
+/** 2026-11-30 → "2026년 11월 30일 월요일" */
+export function formatKoreanFullDate(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return `${y}년 ${m}월 ${d}일 ${WEEKDAY_FULL_KO[weekdayOf(date)]}`;
+}
+
+/** 연도 없이 들은 월·일("MM-DD") → 오늘 이후(오늘 포함) 가장 가까운 날짜 (2월 29일은 다음 윤년). 없는 날짜면 null */
+export function nearestUpcoming(monthDay: string, today: string): string | null {
+  const year = Number(today.slice(0, 4));
+  for (const y of [year, year + 1, year + 2, year + 3, year + 4]) {
+    const c = `${y}-${monthDay}`;
+    if (isDateString(c) && c >= today) return c;
+  }
+  return null;
+}

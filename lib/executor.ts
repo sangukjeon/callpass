@@ -9,6 +9,7 @@ import { ACTIVE_RESERVATION_STATUSES } from "./types";
 import { CONFIRMATION_TTL_MIN, parsePartySize, type PolicyResult, type ToolRequest } from "./policy";
 import { checkAvailability, describeHours } from "./availability";
 import { kstDate, now, nowIso } from "./time";
+import { pastDateMessage, pastToolDate } from "./tool-dates";
 
 export interface ExecContext {
   repo: Repo;
@@ -59,6 +60,20 @@ export async function executeDecision(
 ): Promise<ExecOutcome> {
   const args = req.args ?? {};
   const patch = req.name === "identify_caller" ? identifyPatch(ctx.call, args) : undefined;
+
+  // 바로잡은 뒤에도 지난 날짜면 실행하지 않고 오늘 날짜를 알려 준다 (LLM 이 다시 계산하게)
+  if (verdict.decision === "ALLOW" || verdict.decision === "NEED_CUSTOMER" || verdict.decision === "NEED_OWNER") {
+    const today = kstDate();
+    const past = pastToolDate(req, today);
+    if (past) {
+      return {
+        status: "failed",
+        result: { reason: "past_date", date: past, today },
+        llmResult: pastDateMessage(past, today),
+        callPatch: patch,
+      };
+    }
+  }
 
   switch (verdict.decision) {
     case "DENY":

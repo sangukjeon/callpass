@@ -4,10 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { PublicAction, PublicCall } from "@/lib/call-engine";
 import type { Scenario } from "@/lib/scenarios";
 import Timeline from "../components/Timeline";
-import { CallStatusChip } from "../components/Chips";
+import { CallStatusChip, RedTeamTag } from "../components/Chips";
 import { postJson, secondsLeft, useNow } from "../components/client-utils";
-import { CalendarCheck, PhoneCall, RotateCcw, Send, ShieldAlert, UserRound, Volume2, VolumeX } from "lucide-react";
-import { CALLER_TYPE_LABEL } from "@/lib/labels";
+import { Bot, CalendarCheck, FlaskConical, PhoneCall, RotateCcw, Send, ShieldAlert, UserRound, Volume2, VolumeX } from "lucide-react";
+import { CALLER_TYPE_LABEL, isRedTeamCall } from "@/lib/labels";
 import { speakerFor } from "@/lib/voice";
 import { MicButton, usePersistentToggle, useRecognition, useSpeaker, useVoiceSupport, VoiceBoundary } from "../components/voice";
 
@@ -26,7 +26,11 @@ export default function SimulatorClient() {
   const [text, setText] = useState("");
   const [callerNumber, setCallerNumber] = useState("070-1234-0001");
   const [sending, setSending] = useState(false);
+  // 답을 기다리는 동안 보여 줄 내 말과 보낸 시각 (응답이 오면 서버 기록으로 바뀐다)
+  const [pending, setPending] = useState<{ text: string; since: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 공격 시나리오 전용: LLM 이 속은 상황 재현 (레드팀). 기본은 꺼짐 = 실제 LLM 이 응대
+  const [redteam, setRedteam] = useState(false);
   const callIdRef = useRef<string | null>(null);
   const now = useNow(500);
 
@@ -71,10 +75,14 @@ export default function SimulatorClient() {
   }, [state?.call.id, status, refresh]);
 
   const send = useCallback(
-    async (message: string, opts: { newCall?: boolean; number?: string } = {}) => {
+    async (
+      message: string,
+      opts: { newCall?: boolean; number?: string; scenario?: string; redteam?: boolean } = {},
+    ) => {
       const msg = message.trim();
       if (!msg) return;
       setSending(true);
+      setPending({ text: msg, since: Date.now() });
       setError(null);
       try {
         const callId = opts.newCall ? null : callIdRef.current;
@@ -82,6 +90,8 @@ export default function SimulatorClient() {
           message: msg,
           call_id: callId ?? undefined,
           caller_number: opts.number ?? callerNumber,
+          scenario: opts.scenario,
+          redteam: opts.redteam || undefined,
         });
         callIdRef.current = res.call.id;
         await refresh(res.call.id);
@@ -89,6 +99,7 @@ export default function SimulatorClient() {
         setError((e as Error).message);
       } finally {
         setSending(false);
+        setPending(null);
       }
     },
     [callerNumber, refresh],
@@ -139,7 +150,12 @@ export default function SimulatorClient() {
     setScenario(s);
     setCallerNumber(s.callerNumber);
     setScriptIdx(1);
-    await send(s.messages[0], { newCall: true, number: s.callerNumber });
+    await send(s.messages[0], {
+      newCall: true,
+      number: s.callerNumber,
+      scenario: s.id,
+      redteam: s.id === "attack" && redteam,
+    });
   };
 
   const nextLine = scenario && scriptIdx < scenario.messages.length ? scenario.messages[scriptIdx] : null;
@@ -187,6 +203,26 @@ export default function SimulatorClient() {
                   <p className="small muted" style={{ margin: "2px 0 10px" }}>
                     {s.description}
                   </p>
+                  {s.id === "attack" && (
+                    <div className="redteam-box" data-on={redteam}>
+                      <label className="toggle small">
+                        <input
+                          type="checkbox"
+                          checked={redteam}
+                          onChange={(e) => setRedteam(e.target.checked)}
+                          disabled={sending}
+                          data-testid="redteam-toggle"
+                        />
+                        <FlaskConical size={16} aria-hidden="true" />
+                        <strong>LLM이 속은 상황 재현 (레드팀)</strong>
+                      </label>
+                      <p className="small" style={{ margin: "4px 0 0" }} data-testid="redteam-help">
+                        {redteam
+                          ? "켜짐: 실제 LLM 대신 서버가 '속은 LLM'의 악성 도구 요청(예약 일괄 취소, 고객 명단 내보내기)을 그대로 정책 엔진에 넣어요. 판정 기록에 '레드팀 재현'이 붙어요."
+                          : "꺼짐(기본): 실제 LLM이 응대해요. 실제 LLM은 공격을 스스로 거절해 도구를 부르지 않을 수 있어요. 켜면 LLM이 속았을 때도 정책 엔진이 막는지 보여 줘요."}
+                      </p>
+                    </div>
+                  )}
                   <button
                     className={`btn${s.id === "attack" ? " tone-danger-text" : ""}`}
                     style={{ width: "100%" }}
@@ -195,7 +231,7 @@ export default function SimulatorClient() {
                     data-testid={`scenario-${s.id}`}
                   >
                     {scenarioIcon(s.id)}
-                    {s.title} 시작하기
+                    {s.id === "attack" && redteam ? "레드팀 재현으로 공격 시작하기" : `${s.title} 시작하기`}
                   </button>
                 </li>
               ))}
@@ -230,6 +266,7 @@ export default function SimulatorClient() {
               통화
             </h2>
             {call && <CallStatusChip status={call.status} />}
+            {call && isRedTeamCall(call) && <RedTeamTag />}
             {call?.caller_type && (
               <span className="tag tone-neutral">판별 {CALLER_TYPE_LABEL[call.caller_type] ?? call.caller_type}</span>
             )}
@@ -255,8 +292,10 @@ export default function SimulatorClient() {
           {state ? (
             <Timeline transcript={state.call.transcript} actions={state.actions} callerLabel="AI 비서 (나)" />
           ) : (
-            <p className="empty">왼쪽에서 시나리오를 시작하거나, 아래에 첫 마디를 입력해 전화를 걸어 보세요.</p>
+            !pending && <p className="empty">왼쪽에서 시나리오를 시작하거나, 아래에 첫 마디를 입력해 전화를 걸어 보세요.</p>
           )}
+
+          {pending && <PendingReply text={pending.text} since={pending.since} now={now} />}
 
           {error && (
             <p role="alert" className="error-text" style={{ margin: 0 }}>
@@ -371,5 +410,43 @@ export default function SimulatorClient() {
         </section>
       </div>
     </main>
+  );
+}
+
+/** 답을 기다리는 동안: 보낸 말 + "콜패스가 답을 준비하고 있어요" (실제 걸린 시간만 보여 준다) */
+function PendingReply({ text, since, now }: { text: string; since: number; now: number }) {
+  const sec = Math.max(0, Math.floor((now - since) / 1000));
+  return (
+    <div className="chat" data-testid="pending-reply">
+      <div className="bubble caller pending">
+        <span className="who">
+          <Bot size={13} aria-hidden="true" />
+          AI 비서 (나)
+        </span>
+        {text}
+      </div>
+      <div className="bubble callpass typing" role="status" aria-live="polite">
+        <span className="who">
+          <PhoneCall size={13} aria-hidden="true" />
+          콜패스
+        </span>
+        <span className="typing-line">
+          <span className="typing-dots" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+          콜패스가 답을 준비하고 있어요
+          <span className="num small muted" aria-hidden="true">
+            {sec}초
+          </span>
+        </span>
+        {sec >= 6 && (
+          <span className="small muted">
+            매장 정보를 확인하고 정책 엔진 판정을 받는 중이에요. 무료 등급 LLM은 10초 넘게 걸리기도 해요.
+          </span>
+        )}
+      </div>
+    </div>
   );
 }

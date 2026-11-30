@@ -189,4 +189,29 @@ export const memoryRepo: Repo = {
       .sort(newestFirst)
       .map(clone);
   },
+
+  async resetStore(seed) {
+    const st = state();
+    const id = seed.store.id;
+    const drop = <T extends { store_id: string }>(m: Map<string, T>) => {
+      let n = 0;
+      for (const [k, v] of m) {
+        if (v.store_id === id) {
+          m.delete(k);
+          n += 1;
+        }
+      }
+      return n;
+    };
+    const counts = {
+      confirmations: drop(st.confirmations),
+      actions: drop(st.actions),
+      reservations: drop(st.reservations),
+      calls: drop(st.calls),
+    };
+    st.stores.set(id, clone(seed.store));
+    st.profiles.set(id, clone(seed.profile));
+    for (const r of seed.reservations) st.reservations.set(r.id, clone(r));
+    return counts;
+  },
 };

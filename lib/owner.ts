@@ -1,6 +1,7 @@
 // 사장님(대시보드) 동작: 승인·거부, 규칙 설정, 콜백 처리, 대시보드 데이터.
-import type { Repo } from "./db/repo";
-import { getRepo } from "./db";
+import type { Repo, ResetCounts } from "./db/repo";
+import { DEMO_STORE_ID, getRepo } from "./db";
+import { buildSeed } from "./db/seed";
 import type { ActionLog, Confirmation, Reservation, Store } from "./types";
 import { ACTIVE_RESERVATION_STATUSES } from "./types";
 import {
@@ -213,6 +214,24 @@ export async function updateRules(storeId: string, input: RulesInput, deps: { re
   if (input.max_turns !== undefined) patch.max_turns = int(input.max_turns, 1, 100, "턴 한도");
   if (Object.keys(patch).length === 0) throw new CallError("바꿀 규칙이 없습니다", 400);
   return repo.updateStore(storeId, patch);
+}
+
+/** [시연 데이터 초기화하기]에서 보내야 하는 확인 값 (실수로 부르는 일을 막는다) */
+export const RESET_CONFIRM = "reset-demo";
+
+/** 시연 데이터 초기화: 통화·판정 기록·고객 확인·콜백을 지우고 예약·매장 정보·규칙을 시드 상태로 되돌린다.
+ *  시드가 정의된 시연 매장만 가능하다. 예약 날짜는 오늘 기준(내일부터의 영업일)으로 다시 잡는다. */
+export async function resetDemoData(
+  storeId: string,
+  confirm: unknown,
+  deps: { repo?: Repo } = {},
+): Promise<ResetCounts> {
+  if (confirm !== RESET_CONFIRM) throw new CallError("초기화 확인 값이 필요합니다", 400);
+  if (storeId !== DEMO_STORE_ID) throw new CallError("시드가 있는 시연 매장만 초기화할 수 있습니다", 400);
+  const repo = deps.repo ?? getRepo();
+  await loadStore(repo, storeId);
+  const seed = buildSeed(kstDate());
+  return repo.resetStore({ store: seed.stores[0], profile: seed.profiles[0], reservations: seed.reservations });
 }
 
 export async function setCallbackDone(callId: string, done: boolean, deps: { repo?: Repo } = {}): Promise<PublicCall> {

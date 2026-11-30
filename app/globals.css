@@ -625,6 +625,50 @@ label.field > span {
 .bubble.staff .who {
   color: var(--violet-strong);
 }
+/* 답을 기다리는 동안 (시뮬레이터): 보낸 말은 흐리게, 콜패스 자리에는 준비 중 표시 */
+.bubble.pending {
+  opacity: 0.72;
+}
+.bubble.typing {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--text);
+}
+.typing-line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.typing-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+.typing-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-2);
+  animation: typing 1.2s var(--ease) infinite;
+}
+.typing-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.typing-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes typing {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
 .sysline {
   align-self: center;
   font-size: 12px;
@@ -723,6 +767,19 @@ table.table th {
   color: var(--danger-strong);
   border-radius: var(--r-sm);
   padding: var(--sp-3);
+}
+/* 레드팀 재현 토글 (시뮬레이터 공격 시나리오 전용) */
+.redteam-box {
+  border: 1px dashed var(--line);
+  border-radius: var(--r-sm);
+  padding: var(--sp-2) var(--sp-3);
+  margin-bottom: var(--sp-2);
+  color: var(--text);
+}
+.redteam-box[data-on="true"] {
+  border: 1px solid var(--danger);
+  background: var(--danger-weak);
+  color: var(--danger-strong);
 }
 .ok-box {
   display: flex;

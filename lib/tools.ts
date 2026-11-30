@@ -31,7 +31,10 @@ export interface ToolDefinition {
   };
 }
 
-const DATE = { type: "string", description: "방문 날짜 YYYY-MM-DD (한국 시간)" };
+const DATE = {
+  type: "string",
+  description: "방문 날짜 YYYY-MM-DD (한국 시간). 연도 없이 들은 날짜는 오늘 이후 가장 가까운 날짜로 연도를 채운다",
+};
 const TIME = { type: "string", description: "방문 시간 24시간제 HH:MM" };
 const PARTY = { type: "integer", minimum: 1, description: "방문 인원 수" };
 

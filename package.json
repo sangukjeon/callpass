@@ -11,7 +11,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "smoke": "node scripts/smoke-api.mjs",
-    "e2e": "node scripts/e2e.mjs"
+    "e2e": "node scripts/e2e.mjs",
+    "e2e:docs": "node scripts/e2e.mjs --docs"
   },
   "engines": {
     "node": ">=22.12.0"
@@ -19,7 +20,9 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
     "@supabase/supabase-js": "^2.119.2",
+    "lucide-react": "^1.84.0",
     "next": "^16.4.6",
+    "pretendard": "^1.3.9",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

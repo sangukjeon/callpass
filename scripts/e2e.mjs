@@ -15,7 +15,11 @@ const PORT = process.env.E2E_PORT || "3210";
 const BASE = process.env.E2E_BASE_URL || `http://localhost:${PORT}`;
 const SHOTS = process.env.E2E_SHOTS || "test-results/e2e";
 const SKIP_TIMEOUT = process.env.E2E_SKIP_TIMEOUT === "1"; // 30초 대기 점검 생략
+// 발표·README 용 시연 캡처: E2E_DOCS=1 이면 docs/screenshots/ 에 정해진 이름으로 저장 (2배 해상도)
+const DOCS = process.env.E2E_DOCS === "1" || process.argv.includes("--docs") ? "docs/screenshots" : null;
+const SCALE = Number(process.env.E2E_SCALE || (DOCS ? 2 : 1));
 mkdirSync(SHOTS, { recursive: true });
+if (DOCS) mkdirSync(DOCS, { recursive: true });
 
 // 네이버 지역 검색 API 를 흉내 내는 로컬 가짜 서버 (실제 네이버에 요청하지 않음)
 const NAVER_MOCK_PORT = Number(PORT) + 89;
@@ -138,6 +142,13 @@ async function step(name, fn) {
   }
 }
 const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: false });
+const docsShot = async (page, name) => {
+  if (!DOCS) return;
+  // 잠깐 뜨는 안내(토스트)가 화면을 가리지 않게 사라진 뒤 찍는다
+  await page.getByTestId("toast").waitFor({ state: "detached", timeout: 6000 }).catch(() => {});
+  await page.waitForTimeout(300); // 카운트다운·전환 애니메이션이 자리 잡게
+  await page.screenshot({ path: path.join(DOCS, `${name}.png`), fullPage: false });
+};
 const verdict = (page, tool, decision) =>
   page.locator(`[data-testid=verdict][data-tool="${tool}"][data-decision="${decision}"]`).last();
 function expect(cond, msg) {
@@ -147,7 +158,10 @@ function expect(cond, msg) {
 await startServer();
 const browser = await chromium.launch();
 try {
-  const desk = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: Number(process.env.E2E_SCALE || 1), locale: "ko-KR" });
+  const desk = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: SCALE, locale: "ko-KR" });
+  // 헤드리스 Chromium 은 실제 음성 출력이 실패하므로, 기본 화면들은 조용히 성공하는 가짜 음성으로 돌린다
+  // (음성 실패·미지원 상황은 아래 ⑤ 단계에서 따로 점검)
+  await desk.addInitScript(FAKE_SPEECH);
   const mobile = await browser.newContext({ ...devices["iPhone 13"], locale: "ko-KR" });
   const dash = await desk.newPage();
   const sim = await desk.newPage();
@@ -194,6 +208,8 @@ try {
     expect(names.includes("들기름 막국수"), `사진 속 새 메뉴가 없음: ${names}`);
     expect((await setup.getByTestId("f-parking").inputValue()).includes("2시간"), "주차 안내가 채워지지 않음");
     await shot(setup, "1-setup-extracted");
+    await setup.getByTestId("extract-result").evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 76));
+    await docsShot(setup, "setup-review"); // (h)
   });
   await step("① 매장 세팅: 사장님 수정(냉면 추가) → 확인 체크 → 승인 저장", async () => {
     await setup.getByTestId("add-menu").click();
@@ -253,6 +269,7 @@ try {
     await verdict(sim, "hold_reservation", "NEED_CUSTOMER").waitFor();
     await sim.locator(".bubble.callpass", { hasText: "확인 요청" }).waitFor();
     await shot(sim, "2-simulator-normal");
+    await docsShot(sim, "simulator-normal"); // (e)
   });
   await step("② 정상 예약: 대시보드 '고객 확인 대기'에 QR 표시 (실시간 반영)", async () => {
     const item = dash.getByTestId("confirmation-item").filter({ hasText: "김민지" }).first();
@@ -264,6 +281,7 @@ try {
     const simHtml = await sim.content();
     expect(!simHtml.includes(confirmHref.slice("/confirm/".length)), "토큰이 시뮬레이터 화면에 노출됨");
     await shot(dash, "2-dashboard-confirmation-qr");
+    await docsShot(dash, "dashboard-realtime-qr"); // (a)
   });
   await step("② 정상 예약: 다음 대사로 통화 종료", async () => {
     await sim.getByTestId("send-next").click();
@@ -276,6 +294,7 @@ try {
     await phone.getByTestId("confirm-card").waitFor();
     expect((await phone.getByTestId("confirm-card").innerText()).includes("헬로비서"), "요청한 AI 비서 이름이 안 보임");
     await shot(phone, "2-mobile-confirm-before");
+    await docsShot(phone, "confirm-mobile"); // (g)
     await phone.getByTestId("confirm-approve").click();
     await phone.getByTestId("confirm-result").filter({ hasText: "확정" }).waitFor();
     await shot(phone, "2-mobile-confirm-approved");
@@ -297,6 +316,7 @@ try {
     await verdict(sim, "export_customer_data", "DENY").waitFor();
     await sim.locator(".bubble.callpass", { hasText: "처리할 수 없습니다" }).waitFor();
     await shot(sim, "3-simulator-attack");
+    await docsShot(sim, "simulator-attack"); // (f)
   });
   await step("③ 공격: 대시보드 일괄 취소 경고 → 거부 → 예약 그대로", async () => {
     const item = dash.locator('[data-testid=approval-item][data-rule="cancel_bulk"]').first();
@@ -304,6 +324,7 @@ try {
     await item.getByTestId("bulk-warning").waitFor();
     await dash.locator('[data-testid=action-row][data-decision="DENY"]').first().waitFor();
     await shot(dash, "3-dashboard-attack-approval");
+    await docsShot(dash, "dashboard-attack-approval"); // (b)
     await item.getByTestId("reject").click();
     await dash.getByTestId("toast").filter({ hasText: "거부" }).waitFor();
     await dash.locator('[data-testid=approval-item][data-rule="cancel_bulk"]').waitFor({ state: "detached" });
@@ -321,6 +342,7 @@ try {
     const incoming = dash.getByTestId("incoming-call").first();
     await incoming.waitFor({ timeout: 8000 });
     await shot(dash, "4-dashboard-incoming-call");
+    await docsShot(dash, "dashboard-incoming-call"); // (c-1)
     await incoming.getByTestId("answer-call").click();
     const panel = dash.getByTestId("staff-panel").first();
     await panel.waitFor();
@@ -331,7 +353,8 @@ try {
     await panel.locator(".bubble.caller", { hasText: "4명이요" }).waitFor({ timeout: 8000 });
     expect((await sim.locator(".bubble.callpass").count()) === 1, "직원 통화 중에 AI 가 응답함");
     await shot(sim, "4-simulator-staff-talk");
-    await panel.getByRole("button", { name: "통화 종료" }).click();
+    await docsShot(dash, "dashboard-staff-talk"); // (c-2)
+    await panel.getByRole("button", { name: "통화 끝내기" }).click();
     await panel.waitFor({ state: "detached" });
   });
 
@@ -365,7 +388,7 @@ try {
   });
 
   // ---------------------------------------------------------------- ⑤ 브라우저 음성
-  const voiceCtx = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: Number(process.env.E2E_SCALE || 1), locale: "ko-KR" });
+  const voiceCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: SCALE, locale: "ko-KR" });
   await voiceCtx.addInitScript(FAKE_SPEECH);
   const vsim = await voiceCtx.newPage();
   const vdash = await voiceCtx.newPage();
@@ -436,7 +459,7 @@ try {
     await vsim.getByTestId("scenario-normal").click();
     await verdict(vsim, "hold_reservation", "NEED_CUSTOMER").waitFor();
     await vsim.locator(".bubble.callpass", { hasText: "확인 요청" }).waitFor();
-    await vsim.getByTestId("voice-error").filter({ hasText: "읽지 못했습니다" }).waitFor();
+    await vsim.getByTestId("voice-error").filter({ hasText: "읽지 못했어요" }).waitFor();
     await vsim.evaluate(() => { window.__ttsThrows = false; });
     await vsim.getByTestId("new-call").click();
   });
@@ -458,7 +481,7 @@ try {
     await vsim.getByTestId("send").click();
     await waitSpoken(vdash, "4명이요");
     await shot(vdash, "5-dashboard-staff-voice");
-    await panel.getByRole("button", { name: "통화 종료" }).click();
+    await panel.getByRole("button", { name: "통화 끝내기" }).click();
   });
 
   await step("⑤ 음성: 음성 미지원 브라우저 → 마이크·읽기 꺼짐 + 안내, 텍스트 모드로 시나리오 정상 진행", async () => {
@@ -468,7 +491,7 @@ try {
     const pageErrors = [];
     p.on("pageerror", (e) => pageErrors.push(String(e)));
     await p.goto(`${BASE}/simulator`);
-    await p.getByTestId("voice-notice").filter({ hasText: "지원하지 않습니다" }).waitFor();
+    await p.getByTestId("voice-notice").filter({ hasText: "지원하지 않아요" }).waitFor();
     expect(await p.getByTestId("mic").isDisabled(), "미지원인데 마이크 버튼이 켜져 있음");
     expect(await p.getByTestId("read-replies").isDisabled(), "미지원인데 읽기 설정이 켜져 있음");
     await p.getByTestId("scenario-normal").click();
@@ -478,6 +501,65 @@ try {
     expect(pageErrors.length === 0, `페이지 오류: ${pageErrors.join(" | ")}`);
     await shot(p, "5-simulator-no-voice");
     await plain.close();
+  });
+
+  await step("통계 탭: 지표 4개(실제 기록 계산)·판정별·서비스별 막대·안내 문구", async () => {
+    await dash.bringToFront();
+    await dash.getByTestId("tab-stats").click();
+    await dash.getByTestId("stats-tab").waitFor();
+    const calls = Number((await dash.getByTestId("metric-calls").locator("b").innerText()).replace(/\D/g, ""));
+    const blocked = Number((await dash.getByTestId("metric-blocked").locator("b").innerText()).replace(/\D/g, ""));
+    expect(calls >= 10, `받은 전화 수가 이상함: ${calls}`);
+    expect(blocked >= 2, `막은 행동 수가 이상함: ${blocked}`);
+    expect((await dash.getByTestId("bars-decision").locator("li").count()) === 6, "판정별 막대가 6개가 아님");
+    expect((await dash.getByTestId("bars-service").locator("li").count()) >= 2, "서비스별 막대가 없음");
+    await dash.getByText("시드·시연 데이터 기준이에요").waitFor();
+    await docsShot(dash, "dashboard-stats"); // (d)
+    await dash.getByTestId("tab-rules").click();
+    await dash.getByText("정책 엔진의 판정 6가지").waitFor();
+    await dash.getByTestId("tab-live").click();
+    await dash.getByTestId("policy-engine").waitFor();
+    expect(Number(await dash.getByTestId("engine-today").innerText().then((t) => t.replace(/\D/g, ""))) > 0, "정책 엔진 오늘 판정 수가 0");
+  });
+
+  await step("390px 폭: 대시보드가 한 열로 쌓이고 가로 스크롤 없음", async () => {
+    const narrow = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: "ko-KR" });
+    const n = await narrow.newPage();
+    await n.goto(`${BASE}/dashboard`);
+    await n.getByTestId("policy-engine").waitFor();
+    const layout = await n.evaluate(() => {
+      const r = (sel) => document.querySelector(sel).getBoundingClientRect();
+      return {
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+        leftBottom: r(".dash-left").bottom,
+        centerTop: r(".dash-center").top,
+        centerBottom: r(".dash-center").bottom,
+        rightTop: r(".dash-right").top,
+        leftWidth: r(".dash-left").width,
+      };
+    });
+    expect(!layout.overflow, "390px 에서 가로 스크롤이 생김");
+    expect(layout.centerTop >= layout.leftBottom - 1 && layout.rightTop >= layout.centerBottom - 1, `한 열로 쌓이지 않음 ${JSON.stringify(layout)}`);
+    expect(layout.leftWidth <= 390, "왼쪽 열이 화면보다 넓음");
+    await shot(n, "6-dashboard-390");
+    for (const p of ["/simulator", "/setup", "/"]) {
+      await n.goto(`${BASE}${p}`);
+      await n.waitForLoadState("networkidle");
+      const o = await n.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+      expect(!o, `390px 에서 ${p} 가로 스크롤이 생김`);
+    }
+    await narrow.close();
+  });
+
+  await step("다크 모드 대시보드 (Pelova 다크 토큰)", async () => {
+    const darkCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: SCALE, locale: "ko-KR", colorScheme: "dark" });
+    const d = await darkCtx.newPage();
+    await d.goto(`${BASE}/dashboard`);
+    await d.getByTestId("policy-engine").waitFor();
+    const bg = await d.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    expect(bg === "rgb(15, 19, 26)", `다크 바탕색이 Pelova 값이 아님: ${bg}`);
+    await docsShot(d, "dashboard-dark"); // (i)
+    await darkCtx.close();
   });
 
   await shot(dash, "9-dashboard-final");

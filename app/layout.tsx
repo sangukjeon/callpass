@@ -1,4 +1,6 @@
 import type { Metadata, Viewport } from "next";
+// Pretendard: npm 패키지의 dynamic subset (필요한 글자 묶음만 받음, CDN 없이 빌드 결과에 포함)
+import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "./globals.css";
 
 export const metadata: Metadata = {

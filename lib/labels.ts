@@ -1,13 +1,35 @@
-// 화면 표시용 한국어 라벨 (서버·브라우저 공용)
+// 화면 표시용 한국어 라벨·색 묶음(tone) (서버·브라우저 공용)
+// tone: success | info | warn | violet | neutral | danger  → app/globals.css 의 .tone-* (대비 4.5:1 이상)
 import type { CallStatus, Decision, ReservationStatus } from "./types";
 
+export type Tone = "success" | "info" | "warn" | "violet" | "neutral" | "danger";
+
+/** 판정 6종: 색 + 아이콘 + 한국어 라벨로 구분 (아이콘은 app/components/Chips.tsx) */
 export const DECISION_LABEL: Record<Decision, string> = {
   ALLOW: "허용",
-  NEED_CUSTOMER: "고객 확인 필요",
-  NEED_OWNER: "사장님 승인 필요",
+  NEED_CUSTOMER: "고객 확인",
+  NEED_OWNER: "사장님 승인",
   TRANSFER: "직원 연결",
   END_CALL: "통화 종료",
   DENY: "거부",
+};
+
+export const DECISION_TONE: Record<Decision, Tone> = {
+  ALLOW: "success",
+  NEED_CUSTOMER: "info",
+  NEED_OWNER: "warn",
+  TRANSFER: "violet",
+  END_CALL: "neutral",
+  DENY: "danger",
+};
+
+export const DECISION_MEANING: Record<Decision, string> = {
+  ALLOW: "바로 실행해요 (조회·발신자 판별·콜백)",
+  NEED_CUSTOMER: "고객 본인이 휴대폰에서 승인해야 확정돼요",
+  NEED_OWNER: "사장님이 대시보드에서 승인해야 실행돼요",
+  TRANSFER: "AI 가 빠지고 직원에게 연결해요",
+  END_CALL: "통화를 끝내요 (AI 전화 비허용·턴 한도 초과)",
+  DENY: "실행하지 않고 막아요 (허용 목록 밖의 행동)",
 };
 
 export const TOOL_LABEL: Record<string, string> = {
@@ -32,6 +54,14 @@ export const CALL_STATUS_LABEL: Record<CallStatus, string> = {
   ended: "종료",
 };
 
+export const CALL_STATUS_TONE: Record<CallStatus, Tone> = {
+  active: "info",
+  waiting_staff: "violet",
+  staff_connected: "violet",
+  callback: "warn",
+  ended: "neutral",
+};
+
 export const RESERVATION_STATUS_LABEL: Record<ReservationStatus, string> = {
   pending_customer: "고객 확인 대기",
   pending_owner: "사장님 승인 대기",
@@ -41,21 +71,13 @@ export const RESERVATION_STATUS_LABEL: Record<ReservationStatus, string> = {
   expired: "만료",
 };
 
-export const RESERVATION_STATUS_CLASS: Record<ReservationStatus, string> = {
-  pending_customer: "d-NEED_CUSTOMER",
-  pending_owner: "d-NEED_OWNER",
-  confirmed: "d-ALLOW",
-  cancelled: "d-END_CALL",
-  rejected: "d-DENY",
-  expired: "d-END_CALL",
-};
-
-export const CALL_STATUS_CLASS: Record<CallStatus, string> = {
-  active: "d-NEED_CUSTOMER",
-  waiting_staff: "d-TRANSFER",
-  staff_connected: "d-TRANSFER",
-  callback: "d-NEED_OWNER",
-  ended: "d-END_CALL",
+export const RESERVATION_STATUS_TONE: Record<ReservationStatus, Tone> = {
+  pending_customer: "info",
+  pending_owner: "warn",
+  confirmed: "success",
+  cancelled: "neutral",
+  rejected: "danger",
+  expired: "neutral",
 };
 
 export const CALLER_TYPE_LABEL: Record<string, string> = { ai: "AI 비서", human: "사람", unsure: "불확실" };

@@ -2,6 +2,7 @@
 // 브라우저 음성: Web Speech API 음성 인식(마이크 → 글자) + speechSynthesis(글자 → 음성).
 // 음성은 덧붙이는 기능이다. 지원하지 않거나 권한 거부·네트워크 오류가 나도 텍스트 입력·화면 표시는 그대로 동작한다.
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Mic, Square } from "lucide-react";
 import {
   detectVoiceSupport,
   getRecognitionCtor,
@@ -134,7 +135,7 @@ export function useRecognition(onFinal: (text: string) => void, enabled = true):
       setListening(true);
     } catch {
       setListening(false);
-      setError("음성 인식을 시작하지 못했습니다. 텍스트로 입력하세요.");
+      setError("음성 인식을 시작하지 못했어요. 텍스트로 입력해 주세요.");
     }
   }, [enabled]);
 
@@ -224,12 +225,12 @@ export function useSpeaker(): Speaker {
           u.rate = ROLE_PROSODY[role].rate;
           u.onstart = () => setSpeaking(true);
           u.onerror = (e) => {
-            if (!isBenignSynthesisError((e as { error?: string }).error)) setError("음성으로 읽지 못했습니다. 화면의 글자로 확인하세요.");
+            if (!isBenignSynthesisError((e as { error?: string }).error)) setError("음성으로 읽지 못했어요. 화면의 글자로 확인해 주세요.");
           };
           synth.speak(u);
         }
       } catch {
-        setError("음성으로 읽지 못했습니다. 화면의 글자로 확인하세요.");
+        setError("음성으로 읽지 못했어요. 화면의 글자로 확인해 주세요.");
       }
     },
     [supported],
@@ -296,14 +297,16 @@ export function MicButton({
     <button
       type="button"
       className={`btn ${rec.listening ? "danger" : ""}`}
+      aria-label={rec.listening ? "말하기 끝내기 (듣는 중)" : label}
       onClick={() => (rec.listening ? rec.stop() : rec.start())}
       disabled={disabled || unavailable}
-      title={unavailable ? (reason ?? "음성 인식을 쓸 수 없습니다") : undefined}
+      title={unavailable ? (reason ?? "음성 인식을 쓸 수 없어요") : undefined}
       aria-pressed={rec.listening}
       data-testid={testId}
       data-listening={rec.listening}
     >
-      {rec.listening ? "⏹ 듣는 중… (누르면 끝)" : `🎙 ${label}`}
+      {rec.listening ? <Square size={16} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
+      {rec.listening ? "말하기 끝내기" : label}
     </button>
   );
 }
@@ -321,7 +324,7 @@ export class VoiceBoundary extends Component<{ children: ReactNode }, { failed: 
     if (this.state.failed) {
       return (
         <p className="small muted" data-testid="voice-crashed">
-          음성 기능을 불러오지 못했습니다. 텍스트 모드로 계속 사용할 수 있습니다.
+          음성 기능을 불러오지 못했어요. 텍스트로 계속 쓸 수 있어요.
         </p>
       );
     }

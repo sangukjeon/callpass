@@ -17,6 +17,11 @@ export function secondsLeft(untilIso: string | null | undefined, now: number): n
   return Math.max(0, Math.ceil((Date.parse(untilIso) - now) / 1000));
 }
 
+/** 18:45:16 (좁은 칸용 24시간제) */
+export function formatTime24(iso: string): string {
+  return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZone: "Asia/Seoul" });
+}
+
 export function formatClock(iso: string): string {
   return new Date(iso).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Seoul" });
 }

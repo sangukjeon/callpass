@@ -19,8 +19,8 @@ export default function QrLink({ path }: { path: string }) {
     <div className="row" style={{ alignItems: "flex-start" }}>
       {src ? <img className="qr" src={src} alt="고객 확인 링크 QR 코드" /> : <div className="qr" />}
       <div className="small" style={{ minWidth: 0, flex: 1 }}>
-        <div className="muted">휴대폰으로 QR 을 찍거나 링크를 여세요</div>
-        <a href={path} target="_blank" rel="noreferrer" className="mono" data-testid="confirm-link" style={{ wordBreak: "break-all" }}>
+        <div className="muted">휴대폰으로 QR 을 찍거나 링크를 열어 주세요</div>
+        <a href={path} target="_blank" rel="noreferrer" className="mono" data-testid="confirm-link" style={{ wordBreak: "break-all", fontSize: 12 }}>
           {url}
         </a>
       </div>

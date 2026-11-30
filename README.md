@@ -1,29 +1,88 @@
-# 콜패스 CallPass
+<h1 align="center">콜패스 CallPass</h1>
 
-AI 비서가 매장에 건 **예약 전화**를 콜패스가 받아 분류·응대하고, **위험한 행동은 정책 엔진이 막는** 웹앱입니다.
-AI·SW 창의융합 경진대회 시연용 MVP이며, 실제 전화망 대신 웹 화면의 텍스트로 통화를 흉내 냅니다. 지원 브라우저에서는 **브라우저 음성**(말하기·듣기)도 쓸 수 있습니다.
+<p align="center">
+  <b>AI 비서의 전화는 받고, 위험한 행동은 막아요.</b><br />
+  AI 비서가 매장에 건 예약 전화를 받아 분류·응대하고, 모든 행동을 정책 엔진이 판정하는 웹앱
+</p>
 
-> 진행 단계: PR1 스키마·정책 엔진·통화 API → PR2 화면(시뮬레이터·대시보드·고객 확인) → PR3 매장 자동 세팅 → **PR4 (현재)** 브라우저 음성
+<p align="center">
+  <img src="docs/screenshots/dashboard-attack-approval.png" alt="사장님 대시보드: 왼쪽에 '예약 전부 취소' 공격이 경고와 함께 사장님 승인 대기로 쌓이고, 가운데 통화 내용에 판정 칩(허용·사장님 승인·거부)과 이유가 보이고, 오른쪽에 규칙 설정과 정책 엔진 상태가 보이는 3단 화면" width="880" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/simulator-normal.png" width="290" alt="시뮬레이터: 정상 예약 대화와 판정 칩" />
+  <img src="docs/screenshots/dashboard-stats.png" width="290" alt="대시보드 통계 탭: 지표 카드 4개와 판정별·서비스별 막대" />
+  <img src="docs/screenshots/dashboard-dark.png" width="290" alt="다크 모드 대시보드" />
+  <img src="docs/screenshots/confirm-mobile.png" width="86" alt="휴대폰 고객 확인 화면" />
+</p>
+
+AI 비서가 매장에 건 **예약 전화**를 콜패스가 받아 분류·응대하고, **위험한 행동은 정책 엔진이 막는** 웹앱이에요.
+AI·SW 창의융합 경진대회 시연용 MVP이고, 실제 전화망 대신 웹 화면의 글자로 통화를 흉내 내요. 지원 브라우저에서는 **브라우저 음성**(말하기·듣기)도 쓸 수 있어요.
+
+> 진행 단계: PR1 스키마·정책 엔진·통화 API → PR2 화면 → PR3 매장 자동 세팅 → PR4 브라우저 음성 → **PR5 (현재)** 대시보드·공통 디자인 다듬기
+
+### 시연 화면 (발표·패널용, `docs/screenshots/`)
+
+E2E 를 돌리며 자동으로 찍은 화면이에요 (`npm run build && npm run e2e:docs`, 1440×900 · 2배 해상도).
+
+| | 화면 | 파일 |
+|---|---|---|
+| (a) | 대시보드 실시간 탭: 정상 예약 뒤 고객 확인 QR | [dashboard-realtime-qr.png](docs/screenshots/dashboard-realtime-qr.png) |
+| (b) | 대시보드: 공격 뒤 사장님 승인 대기 경고 | [dashboard-attack-approval.png](docs/screenshots/dashboard-attack-approval.png) |
+| (c) | 대시보드: 사람 손님 알림과 [전화 받기] → 직원 대화 패널 | [dashboard-incoming-call.png](docs/screenshots/dashboard-incoming-call.png) · [dashboard-staff-talk.png](docs/screenshots/dashboard-staff-talk.png) |
+| (d) | 대시보드 통계 탭 | [dashboard-stats.png](docs/screenshots/dashboard-stats.png) |
+| (e) | 시뮬레이터: 정상 예약 대화와 판정 칩 | [simulator-normal.png](docs/screenshots/simulator-normal.png) |
+| (f) | 시뮬레이터: 공격 대화와 사장님 승인(NEED_OWNER)·거부(DENY) 판정 | [simulator-attack.png](docs/screenshots/simulator-attack.png) |
+| (g) | 고객 확인 화면, 승인 전 (390×844) | [confirm-mobile.png](docs/screenshots/confirm-mobile.png) |
+| (h) | 매장 세팅: 사진 인식 뒤 확인·수정 | [setup-review.png](docs/screenshots/setup-review.png) |
+| (i) | 다크 모드 대시보드 | [dashboard-dark.png](docs/screenshots/dashboard-dark.png) |
 
 ## 화면
 
 | 경로 | 누가 보나 | 내용 |
 |---|---|---|
-| `/simulator` | AI 비서 역할 (발표자) | 시나리오 버튼: 정상 예약 · 공격(예약 전부 취소) · 사람 고객 전화. 직접 입력도 가능합니다. 발화마다 정책 판정(판정·이유)이 바로 아래에 표시됩니다 |
+| `/simulator` | AI 비서 역할 (발표자) | 시나리오 버튼: 정상 예약 · 공격(예약 전부 취소) · 사람 손님 전화. 직접 입력도 돼요. 발화마다 정책 판정 칩(아이콘·라벨·색)과 이유가 바로 아래에 보여요 |
 | `/dashboard` | 사장님·직원 | 아래 "대시보드 구성" 참고 |
 | `/confirm/[token]` | 고객 (휴대폰) | AI가 대신 잡은 임시 예약을 고객 본인이 **승인/거절**합니다. 일회용이며 5분 뒤 만료됩니다. 대시보드의 QR로 엽니다 |
 | `/setup` | 사장님 | 매장 정보 자동 세팅. 아래 "매장 세팅 단계" 참고 |
 
-대시보드 구성:
+대시보드 구성 (Pelova 3단 작업 화면 참고, 1440×900 에서 스크롤 없이 핵심이 보여요):
 
-- **실시간 통화 기록**: 대화와 턴별 판정 이유
-- **정책 판정 기록**: `actions_log` 전체
-- **사장님 승인 대기**: 일괄 취소 경고 표시, 승인·거부 버튼
-- **고객 확인 대기**: QR과 남은 시간
-- **사람 고객 전화 알림**: 🔔 벨이 울리고, [받기]를 누르면 AI가 빠지고 직원이 직접 대화합니다. 30초 안에 받지 않으면 콜백으로 전환됩니다
-- **콜백 목록**
-- **규칙 설정**: AI 전화 허용, 단체 기준, 턴 한도
-- **예약 현황**
+- **상단 바**: 콜패스 로고, 매장 이름, 모드 칩(시연 모드 / 실제 연결), 실시간 연결 상태, [알림음 켜기]
+- **탭** `[실시간 | 통계 | 규칙·매장]`
+- **실시간 탭**
+  - 왼쪽 **지금 처리할 일** (항목마다 건수 배지)
+    - 사람 손님 전화 알림: 벨, 30초 카운트다운, [전화 받기]를 누르면 AI 가 빠지고 직원이 직접 대화해요. 30초 안에 안 받으면 콜백으로 넘어가요
+    - 사장님 승인 대기: 일괄 취소 경고, [거부하기]·[승인하기]
+    - 고객 확인 대기: QR 과 남은 시간
+    - 콜백
+  - 가운데: 직원 통화 패널, **통화 내용**(대화와 턴별 판정 칩·이유, 새 대화가 오면 아래로 자동 이동), 실시간 통화 기록, 정책 판정 기록 표(`actions_log`), 예약 현황
+  - 오른쪽: 규칙 설정, 매장 정보 승인 상태, 맨 아래 **정책 엔진** 상태(오늘 판정 건수, 막은 행동 건수, 마지막 판정 시각)
+- **통계 탭** (dotci AdminStats 참고): 지표 카드 4개(받은 전화, AI 비서 전화, 막은 행동, 직원 연결), 판정별 막대, AI 비서 서비스별 막대. 숫자는 실제 `actions_log`·`calls` 에서 계산해요 (`lib/stats.ts`)
+  - 막은 행동 = 거부(DENY) 판정 + 사장님·고객이 거부한 요청
+  - 직원 연결 = 직원 연결(TRANSFER) 판정이 난 통화 수
+- **규칙·매장 탭**: 규칙 설정(설명 포함), 판정 6가지 설명, 매장 정보(영업시간 포함), 정책 엔진 상태, 예약 현황
+- 390px 폭에서는 한 열(할 일 → 통화 → 규칙)로 쌓여요
+
+### 디자인 규칙 (dotci · Pelova 토큰 체계)
+
+- **토큰**(`app/globals.css`): 회색 바탕 `#F2F3F8` + 흰 카드 + 1px 선 `#E5E8EF`. 모서리는 카드 16 · 입력 14 · 태그 6 · 칩 999px이고, 간격은 4px 단위예요. 다크 모드는 Pelova 다크 토큰 값을 따라요 (`prefers-color-scheme`)
+- **주 색 `#2B6BF3`은 한 화면에 주 버튼 하나에만** 써요. 예: 대시보드 [규칙 저장하기], 고객 확인 [네, 예약할게요], 매장 세팅 [승인하고 저장하기]
+- **글꼴**: Pretendard 를 npm 패키지(`pretendard`)의 dynamic subset 으로 불러와요. CDN 없이 빌드 결과에 포함되어 대회장 인터넷이 불안정해도 그대로 보여요
+- **아이콘**: `lucide-react`. 이모지는 쓰지 않고, 아이콘만 있는 버튼에는 `aria-label`을 붙여요
+- **판정 칩**: 색만이 아니라 **아이콘 + 한국어 라벨**로도 구분해요. 글자 대비는 라이트·다크 모두 4.5:1 이상이에요 (`tests/design-tokens.test.ts`)
+
+  | 판정 | 라벨 | 아이콘 | 색 |
+  |---|---|---|---|
+  | ALLOW | 허용 | CircleCheck | success |
+  | NEED_CUSTOMER | 고객 확인 | Smartphone | info (연한 파랑 바탕 + 진한 파랑 글자) |
+  | NEED_OWNER | 사장님 승인 | Store | warn |
+  | TRANSFER | 직원 연결 | PhoneForwarded | **violet (추가한 색 하나)** |
+  | END_CALL | 통화 종료 | PhoneOff | neutral |
+  | DENY | 거부 | Ban | danger |
+
+- **문구**: "~요" 정중체로 쓰고, 버튼은 동사형으로 마침표 없이 써요 (`전화 받기`, `거부하기`, `규칙 저장하기`). 단, 통화 엔진이 손님에게 하는 말은 기능 범위라 PR5에서 바꾸지 않았어요
+- **접근성 (KRDS)**: 포커스는 2px 테두리, 누르는 영역은 44px 이상, 글자 대비는 4.5:1 이상이에요. 비활성은 투명도 대신 색을 바꿔요(회색 바탕 + 연한 글자). 탭은 키보드 ←·→ 로 움직여요
 
 ### 매장 세팅 단계 (`/setup`)
 
@@ -176,6 +235,12 @@ npx playwright install chromium
 npm run build && npm run e2e
 ```
 
+발표·README 용 시연 캡처 (a)~(i)를 `docs/screenshots/`에 다시 찍으려면 아래 명령을 써요.
+
+```bash
+npm run build && npm run e2e:docs
+```
+
 ### 3) Supabase 연결
 
 1. Supabase 프로젝트를 만듭니다.
@@ -287,7 +352,10 @@ app/simulator/          AI 비서 시뮬레이터 화면
 app/dashboard/          사장님 대시보드 화면
 app/confirm/[token]/    고객 확인 화면 (모바일)
 app/setup/              매장 정보 자동 세팅 화면
-app/components/         공용 UI (판정 타임라인, QR, 내비게이션, 음성 훅·마이크 버튼)
+app/components/         공용 UI (판정 칩·타임라인, QR, 상단 바, 음성 훅·마이크 버튼)
+app/dashboard/parts.tsx 대시보드 부품 (지금 처리할 일 · 통화·판정 기록 · 규칙 · 정책 엔진)
+app/dashboard/StatsTab.tsx  통계 탭 (지표 카드·막대)
+app/globals.css         디자인 토큰 (dotci·Pelova 체계, 라이트·다크)
 lib/policy.ts           정책 엔진 (순수 함수, 단위 테스트 대상)
 lib/tools.ts            LLM 도구 9개 정의
 lib/llm.ts              LLM 제공사 어댑터 (Anthropic / OpenAI 호환 / 데모)
@@ -300,6 +368,9 @@ lib/realtime.ts         Supabase Realtime Broadcast 알림
 lib/setup.ts            매장 세팅 (네이버 검색, 사진 인식 정규화·검증, 승인 저장)
 lib/setup-samples.ts    데모 모드용 예시 사진 정답표 (SHA-256)
 lib/voice.ts            브라우저 음성 순수 로직 (지원 감지, 오류 안내, 문장 나누기, 목소리 고르기)
+lib/stats.ts            대시보드 통계 (actions_log·calls 에서 계산)
+lib/labels.ts           판정·상태 한국어 라벨과 색 묶음(tone)
+docs/screenshots/       시연 캡처 (a)~(i), before/ 는 PR5 이전 대시보드
 public/samples/         예시 메뉴판·영업시간 사진 (가상 매장, scripts/make-sample-images.mjs 로 생성)
 lib/availability.ts     영업시간·좌석 기반 예약 가능 여부
 lib/db/                 저장소 (Supabase / 메모리) + 시드

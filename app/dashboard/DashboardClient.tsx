@@ -11,6 +11,7 @@ import Timeline from "../components/Timeline";
 import QrLink from "../components/QrLink";
 import { CallStatusChip, DecisionChip, ReservationStatusChip } from "../components/Chips";
 import { formatClock, ownerFetch, postJson, secondsLeft, setPasscode, useNow } from "../components/client-utils";
+import { MicButton, usePersistentToggle, useRecognition, useSpeaker, useVoiceSupport, VoiceBoundary } from "../components/voice";
 
 type Dashboard = DashboardData & { mode: { db: string; llm: { provider: string; model: string }; realtime: boolean } };
 
@@ -326,6 +327,22 @@ function StaffPanel({
       await onDone();
     }
   };
+
+  // ---- 브라우저 음성: 직원이 말로 답하고, 발신자 말을 소리로 듣는다 (실패해도 텍스트 그대로) ----
+  const support = useVoiceSupport();
+  const speaker = useSpeaker();
+  const [readCaller, setReadCaller] = usePersistentToggle("callpass-staff-read-caller", true);
+  const rec = useRecognition((heard) => void act({ action: "message", text: heard }));
+  const spoken = useRef(call.transcript.length); // 받기 전 대화는 읽지 않는다
+  const speak = speaker.speak;
+  useEffect(() => {
+    for (let i = spoken.current; i < call.transcript.length; i++) {
+      const e = call.transcript[i];
+      if (e.role === "caller" && readCaller) speak(e.text, "caller");
+    }
+    spoken.current = call.transcript.length;
+  }, [call.transcript, readCaller, speak]);
+
   return (
     <section className="card stack" style={{ borderColor: "var(--c-transfer)" }} data-testid="staff-panel">
       <div className="row">
@@ -353,6 +370,22 @@ function StaffPanel({
           보내기
         </button>
       </form>
+      <VoiceBoundary>
+        <div className="row small" data-testid="staff-voice">
+          <MicButton rec={rec} disabled={busy} reason={support.recognitionReason} label="말로 답하기" testId="staff-mic" />
+          {rec.listening && <span data-testid="staff-interim">{rec.interim || "듣고 있어요…"}</span>}
+          <label className="toggle small">
+            <input type="checkbox" checked={readCaller && speaker.supported} disabled={!speaker.supported} onChange={(e) => setReadCaller(e.target.checked)} data-testid="staff-read-caller" />
+            🔊 손님 말 소리로 듣기
+          </label>
+          {support.ready && support.recognitionReason && <span className="muted">{support.recognitionReason}</span>}
+          {(rec.error || speaker.error) && (
+            <span role="alert" style={{ color: "var(--danger)" }} data-testid="staff-voice-error">
+              {[rec.error, speaker.error].filter(Boolean).join(" ")}
+            </span>
+          )}
+        </div>
+      </VoiceBoundary>
     </section>
   );
 }

@@ -7,6 +7,8 @@ import Timeline from "../components/Timeline";
 import { CallStatusChip } from "../components/Chips";
 import { postJson, secondsLeft, useNow } from "../components/client-utils";
 import { CALLER_TYPE_LABEL } from "@/lib/labels";
+import { speakerFor } from "@/lib/voice";
+import { MicButton, usePersistentToggle, useRecognition, useSpeaker, useVoiceSupport, VoiceBoundary } from "../components/voice";
 
 const STAFF_TIMEOUT_SEC = 30;
 
@@ -26,6 +28,23 @@ export default function SimulatorClient() {
   const [error, setError] = useState<string | null>(null);
   const callIdRef = useRef<string | null>(null);
   const now = useNow(500);
+
+  // ---- 브라우저 음성 (실패해도 텍스트 모드 유지) ----
+  const support = useVoiceSupport();
+  const speaker = useSpeaker();
+  const [readReplies, setReadReplies] = usePersistentToggle("callpass-voice-read", true);
+  const [readCaller, setReadCaller] = usePersistentToggle("callpass-voice-read-caller", true);
+  const [autoSend, setAutoSend] = usePersistentToggle("callpass-voice-autosend", true);
+  const sendRef = useRef<(m: string) => Promise<void>>(async () => {});
+  const skipCallerRef = useRef<string | null>(null);
+  const rec = useRecognition((heard) => {
+    if (autoSend) {
+      skipCallerRef.current = heard; // 내가 방금 말한 문장은 다시 읽지 않는다
+      void sendRef.current(heard);
+    } else {
+      setText((t) => (t ? `${t} ${heard}` : heard));
+    }
+  });
 
   useEffect(() => {
     fetch("/api/scenarios", { cache: "no-store" })
@@ -74,7 +93,36 @@ export default function SimulatorClient() {
     [callerNumber, refresh],
   );
 
+  sendRef.current = (m: string) => send(m);
+
+  // 새로 들어온 대화를 소리로 읽기 (콜패스 응답·직원 말, 선택 시 발신자 대사)
+  const spokenRef = useRef<{ id: string | null; count: number }>({ id: null, count: 0 });
+  const speak = speaker.speak;
+  useEffect(() => {
+    const c = state?.call;
+    if (!c) return;
+    if (spokenRef.current.id !== c.id) spokenRef.current = { id: c.id, count: 0 };
+    const entries = c.transcript;
+    for (let i = spokenRef.current.count; i < entries.length; i++) {
+      const e = entries[i];
+      if (e.role === "caller" && skipCallerRef.current !== null && e.text === skipCallerRef.current.trim()) {
+        skipCallerRef.current = null;
+        continue;
+      }
+      const role = speakerFor(e.role, { readCaller: readReplies && readCaller, readCallpass: readReplies, readStaff: readReplies });
+      if (role) speak(e.text, role);
+    }
+    spokenRef.current.count = entries.length;
+  }, [state?.call, readReplies, readCaller, speak]);
+
+  const clearVoiceErrors = () => {
+    rec.clearError();
+    speaker.clearError();
+  };
+
   const reset = () => {
+    speaker.cancel();
+    clearVoiceErrors();
     callIdRef.current = null;
     setState(null);
     setScenario(null);
@@ -83,6 +131,8 @@ export default function SimulatorClient() {
   };
 
   const startScenario = async (s: Scenario) => {
+    speaker.cancel();
+    clearVoiceErrors();
     callIdRef.current = null;
     setState(null);
     setScenario(s);
@@ -117,7 +167,7 @@ export default function SimulatorClient() {
         <h1 className="page-title">AI 비서 시뮬레이터</h1>
         <p className="muted" style={{ margin: 0 }}>
           이 화면은 <strong>손님의 AI 비서</strong> 역할입니다. 매장에 전화를 걸면 콜패스가 받아 응대하고, 모든 행동은 정책 엔진이 판정합니다.
-          실제 전화망 대신 텍스트로 통화를 흉내 냅니다.
+          실제 전화망 대신 텍스트로 통화를 흉내 내며, 지원 브라우저에서는 🎙 마이크로 말하고 🔊 응답을 소리로 들을 수 있습니다 (음성이 안 되면 텍스트로 그대로 진행).
         </p>
       </header>
 
@@ -219,6 +269,53 @@ export default function SimulatorClient() {
             </div>
           ) : (
             <div className="stack" style={{ gap: 8 }}>
+              <VoiceBoundary>
+                <div className="card stack" style={{ background: "var(--bg)", gap: 8 }} data-testid="voice-panel">
+                  <div className="row">
+                    <MicButton
+                      rec={rec}
+                      disabled={sending}
+                      reason={support.recognitionReason}
+                      label={call ? "AI 비서로 말하기" : "말해서 전화 걸기"}
+                    />
+                    {rec.listening && (
+                      <span className="small" data-testid="interim">
+                        {rec.interim || "듣고 있어요… 한국어로 말해 주세요"}
+                      </span>
+                    )}
+                    <span className="spacer" />
+                    {speaker.speaking && (
+                      <button type="button" className="btn small" onClick={speaker.cancel} data-testid="stop-speaking">
+                        🔇 읽기 멈춤
+                      </button>
+                    )}
+                  </div>
+                  <div className="row small" style={{ gap: 16 }}>
+                    <label className="toggle small">
+                      <input type="checkbox" checked={readReplies && speaker.supported} disabled={!speaker.supported} onChange={(e) => { setReadReplies(e.target.checked); if (!e.target.checked) speaker.cancel(); }} data-testid="read-replies" />
+                      🔊 응답 소리로 읽기
+                    </label>
+                    <label className="toggle small">
+                      <input type="checkbox" checked={readCaller && readReplies && speaker.supported} disabled={!speaker.supported || !readReplies} onChange={(e) => setReadCaller(e.target.checked)} data-testid="read-caller" />
+                      발신자(AI 비서) 대사도 읽기
+                    </label>
+                    <label className="toggle small">
+                      <input type="checkbox" checked={autoSend} disabled={!rec.supported} onChange={(e) => setAutoSend(e.target.checked)} data-testid="auto-send" />
+                      인식되면 바로 보내기
+                    </label>
+                  </div>
+                  {support.ready && (support.recognitionReason || support.synthesisReason) && (
+                    <p className="small muted" style={{ margin: 0 }} data-testid="voice-notice">
+                      {[support.recognitionReason, support.synthesisReason].filter(Boolean).join(" ")}
+                    </p>
+                  )}
+                  {(rec.error || speaker.error) && (
+                    <p className="small" role="alert" style={{ margin: 0, color: "var(--danger)" }} data-testid="voice-error">
+                      {[rec.error, speaker.error].filter(Boolean).join(" ")}
+                    </p>
+                  )}
+                </div>
+              </VoiceBoundary>
               <label className="field">
                 <span>{call ? "AI 비서로 직접 말하기" : "직접 입력으로 전화 걸기 (첫 마디)"}</span>
                 <textarea

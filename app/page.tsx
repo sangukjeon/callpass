@@ -25,7 +25,7 @@ export default function Home() {
           <Link href="/simulator" className="card" style={{ textDecoration: "none", color: "inherit" }}>
             <h2 style={{ marginTop: 0 }}>🤖 AI 비서 시뮬레이터 →</h2>
             <p className="muted" style={{ marginBottom: 0 }}>
-              손님의 AI 비서 역할로 매장에 전화를 겁니다. 정상 예약 · 공격(예약 전부 취소) · 사람 고객 시나리오와 직접 입력.
+              손님의 AI 비서 역할로 매장에 전화를 겁니다. 정상 예약 · 공격(예약 전부 취소) · 사람 고객 시나리오와 직접 입력, 🎙 음성 입력·🔊 음성 응답.
             </p>
           </Link>
           <Link href="/dashboard" className="card" style={{ textDecoration: "none", color: "inherit" }}>

@@ -7,6 +7,7 @@
 // 필요: npx playwright install chromium (처음 한 번)
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { chromium, devices } from "playwright";
 
@@ -16,9 +17,40 @@ const SHOTS = process.env.E2E_SHOTS || "test-results/e2e";
 const SKIP_TIMEOUT = process.env.E2E_SKIP_TIMEOUT === "1"; // 30초 대기 점검 생략
 mkdirSync(SHOTS, { recursive: true });
 
+// 네이버 지역 검색 API 를 흉내 내는 로컬 가짜 서버 (실제 네이버에 요청하지 않음)
+const NAVER_MOCK_PORT = Number(PORT) + 89;
+const naverMock = http.createServer((req, res) => {
+  const ok = req.headers["x-naver-client-id"] === "e2e-id" && req.headers["x-naver-client-secret"] === "e2e-secret";
+  const q = new URL(req.url, "http://x").searchParams.get("query") ?? "";
+  res.writeHead(ok ? 200 : 401, { "content-type": "application/json" });
+  res.end(
+    JSON.stringify(
+      ok
+        ? {
+            total: 1,
+            items: q.includes("소담")
+              ? [
+                  {
+                    title: "<b>소담식당</b> 성수점",
+                    category: "한식>백반,가정식",
+                    telephone: "02-000-0000",
+                    address: "서울특별시 성동구 예시동 1-2",
+                    roadAddress: "서울특별시 성동구 예시로 12 1층",
+                    mapx: "0",
+                    mapy: "0",
+                  },
+                ]
+              : [],
+          }
+        : { errorMessage: "Authentication failed" },
+    ),
+  );
+});
+
 let server = null;
 async function startServer() {
   if (process.env.E2E_BASE_URL) return;
+  await new Promise((r) => naverMock.listen(NAVER_MOCK_PORT, r));
   server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", PORT], {
     env: {
       ...process.env,
@@ -26,6 +58,9 @@ async function startServer() {
       NEXT_PUBLIC_SUPABASE_URL: "",
       SUPABASE_SERVICE_ROLE_KEY: "",
       DASHBOARD_PASSCODE: "",
+      NAVER_CLIENT_ID: "e2e-id",
+      NAVER_CLIENT_SECRET: "e2e-secret",
+      NAVER_LOCAL_SEARCH_URL: `http://localhost:${NAVER_MOCK_PORT}/v1/search/local.json`,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -79,7 +114,68 @@ try {
     await sim.getByText("왼쪽에서 시나리오를 시작하거나").waitFor();
   };
 
-  // ---------------------------------------------------------------- ①
+  // ---------------------------------------------------------------- ① /setup
+  const setup = await desk.newPage();
+  await step("① 매장 세팅: 네이버 검색 → 가게 선택 → 양식 채움", async () => {
+    await setup.goto(`${BASE}/setup`);
+    await setup.getByTestId("approval-chip").filter({ hasText: "승인됨" }).waitFor();
+    if (process.env.E2E_BASE_URL && (await setup.getByTestId("naver-unavailable").count())) return; // 외부 서버에 키가 없으면 건너뜀
+    await setup.getByTestId("search-input").fill("소담식당");
+    await setup.getByTestId("search-button").click();
+    await setup.getByTestId("search-results").waitFor();
+    await setup.getByTestId("choose-place").first().click();
+    expect((await setup.getByTestId("f-name").inputValue()) === "소담식당 성수점", "매장 이름이 채워지지 않음");
+    expect((await setup.getByTestId("f-address").inputValue()).includes("예시로 12"), "주소가 채워지지 않음");
+  });
+  await step("① 매장 세팅: 예시 아닌 사진은 데모 모드에서 지어내지 않음", async () => {
+    const other = await setup.screenshot({ clip: { x: 0, y: 0, width: 200, height: 120 } });
+    await setup.getByTestId("file-input").setInputFiles({ name: "내-메뉴판.png", mimeType: "image/png", buffer: other });
+    await setup.getByTestId("extract").click();
+    await setup.locator('[data-testid=extract-result][data-ok="false"]', { hasText: "LLM 키가 없어" }).waitFor();
+    await setup.getByRole("button", { name: "빼기" }).first().click();
+  });
+  await step("① 매장 세팅: 예시 사진 2장 → 사진 인식 → 메뉴 7개·영업시간 7일 반영", async () => {
+    await setup.getByTestId("use-samples").click();
+    await setup.getByTestId("photo-list").locator("img").nth(1).waitFor();
+    await setup.getByTestId("extract").click();
+    await setup.locator('[data-testid=extract-result][data-ok="true"]', { hasText: "메뉴 7개" }).waitFor();
+    expect((await setup.getByTestId("menu-row").count()) === 7, "메뉴가 7개가 아님");
+    const names = await setup.locator('[data-testid=menu-row] input[aria-label="메뉴 이름"]').evaluateAll((els) => els.map((e) => e.value));
+    expect(names.includes("들기름 막국수"), `사진 속 새 메뉴가 없음: ${names}`);
+    expect((await setup.getByTestId("f-parking").inputValue()).includes("2시간"), "주차 안내가 채워지지 않음");
+    await shot(setup, "1-setup-extracted");
+  });
+  await step("① 매장 세팅: 사장님 수정(냉면 추가) → 확인 체크 → 승인 저장", async () => {
+    await setup.getByTestId("add-menu").click();
+    const last = setup.getByTestId("menu-row").last();
+    await last.locator('input[aria-label="메뉴 이름"]').fill("냉면");
+    await last.locator('input[aria-label="가격"]').fill("12000");
+    expect(await setup.getByTestId("save").isDisabled(), "확인 체크 전에 저장 가능함");
+    await setup.getByTestId("confirm-check").check();
+    await setup.getByTestId("save").click();
+    await setup.getByTestId("saved").waitFor();
+    await setup.getByTestId("setup-status").filter({ hasText: "naver+image" }).waitFor();
+    await shot(setup, "1-setup-saved");
+  });
+  await step("① 매장 세팅: 승인된 새 정보로 통화 응대 (이름·사진 속 메뉴·추가 메뉴)", async () => {
+    await say("안녕하세요, AI 비서 '헬로비서'입니다. 고객님 대신 문의드려요.");
+    await sim.locator(".bubble.callpass", { hasText: "소담식당 성수점" }).waitFor();
+    await say("들기름 막국수 가격이 얼마인가요?");
+    await sim.locator(".bubble.callpass", { hasText: "10,000원" }).waitFor();
+    await say("냉면 가격이 얼마인가요?");
+    await sim.locator(".bubble.callpass", { hasText: "12,000원" }).waitFor();
+    await dash.getByTestId("profile-approved").filter({ hasText: "사장님 승인됨" }).waitFor();
+  });
+  await step("① 매장 세팅: 승인 해제하면 AI 가 매장 정보를 답하지 않음 → 다시 승인", async () => {
+    await setup.getByTestId("unapprove").click();
+    await setup.getByTestId("approval-chip").filter({ hasText: "미승인" }).waitFor();
+    await say("된장찌개 가격이 얼마인가요?");
+    await sim.locator(".bubble.callpass", { hasText: "승인한 매장 정보에 없어서" }).last().waitFor();
+    await setup.getByRole("button", { name: "다시 승인" }).click();
+    await setup.getByTestId("approval-chip").filter({ hasText: "승인됨" }).waitFor();
+    await newCall();
+  });
+
   await step("① 매장 세팅: 대시보드에 승인된 매장 정보 표시", async () => {
     const txt = await dash.getByTestId("profile-approved").innerText();
     expect(txt.includes("사장님 승인됨"), `승인 상태 표시가 다름: ${txt}`);
@@ -222,6 +318,7 @@ try {
 } finally {
   await browser.close();
   server?.kill();
+  naverMock.close();
 }
 
 const failed = results.filter((r) => !r.ok);

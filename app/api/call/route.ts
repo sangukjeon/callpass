@@ -5,6 +5,9 @@ import { handleCallerMessage } from "@/lib/call-engine";
 import { badRequest, errorResponse, optionalString, readJson } from "@/lib/http";
 import { notifyChange } from "@/lib/realtime";
 
+// LLM 도구 루프가 여러 번 돌 수 있어 서버리스 실행 시간을 넉넉히 둔다 (Vercel)
+export const maxDuration = 60;
+
 export async function POST(req: Request) {
   const body = await readJson(req);
   if (!body) return badRequest("JSON 본문이 필요합니다");

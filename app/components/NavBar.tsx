@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 const LINKS = [
   { href: "/simulator", label: "AI 비서 시뮬레이터" },
   { href: "/dashboard", label: "사장님 대시보드" },
+  { href: "/setup", label: "매장 세팅" },
 ];
 
 export default function NavBar() {

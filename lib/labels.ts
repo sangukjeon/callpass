@@ -1,6 +1,6 @@
 // 화면 표시용 한국어 라벨·색 묶음(tone) (서버·브라우저 공용)
 // tone: success | info | warn | violet | neutral | danger  → app/globals.css 의 .tone-* (대비 4.5:1 이상)
-import type { CallStatus, Decision, ReservationStatus, TranscriptEntry } from "./types";
+import type { CallerType, CallStatus, Decision, ReservationStatus, TranscriptEntry } from "./types";
 
 export type Tone = "success" | "info" | "warn" | "violet" | "neutral" | "danger";
 
@@ -81,6 +81,18 @@ export const RESERVATION_STATUS_TONE: Record<ReservationStatus, Tone> = {
 };
 
 export const CALLER_TYPE_LABEL: Record<string, string> = { ai: "AI 비서", human: "사람", unsure: "불확실" };
+
+/** 대화 말풍선의 발신자 머리글: 발신자 판별 결과에 맞춘다 (판별 전·애매하면 그냥 "발신자") */
+export function callerSpeakerLabel(type: CallerType | null | undefined): string {
+  return type === "human" ? "손님 (사람)" : type === "ai" ? "발신자 (AI 비서)" : "발신자";
+}
+
+/** 시뮬레이터의 내 말풍선 머리글: 사람으로 판별됐거나, 판별 전이라도 사람 손님 시나리오면 "손님 (나)" */
+export function callerSelfLabel(type: CallerType | null | undefined, scenarioId?: string | null): string {
+  if (type === "human") return "손님 (나)";
+  if (type === "ai") return "AI 비서 (나)";
+  return scenarioId === "human" ? "손님 (나)" : "AI 비서 (나)";
+}
 
 /** 레드팀 재현(LLM 이 속은 상황 재현) 판정 기록 표시 */
 export const REDTEAM_LABEL = "레드팀 재현";

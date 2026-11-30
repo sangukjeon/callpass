@@ -243,7 +243,10 @@ try {
   });
 
   await step("① 매장 세팅: 대시보드에 승인된 매장 정보 표시", async () => {
-    const txt = await dash.getByTestId("profile-approved").innerText();
+    // 바로 앞 단계에서 승인 해제 → 다시 승인했으므로, 대시보드가 새로 읽어 올 때까지(폴링 1.5초) 기다린다
+    const chip = dash.getByTestId("profile-approved");
+    await chip.filter({ hasText: "사장님 승인됨" }).waitFor({ timeout: 8000 }).catch(() => {});
+    const txt = await chip.innerText();
     expect(txt.includes("사장님 승인됨"), `승인 상태 표시가 다름: ${txt}`);
   });
   await step("① 매장 세팅: 직접 입력 통화에서 승인된 메뉴 가격으로 답변", async () => {

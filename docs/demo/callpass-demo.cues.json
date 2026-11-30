@@ -1,0 +1,128 @@
+{
+  "video": "docs/demo/callpass-demo.mp4",
+  "duration": 141.833,
+  "scenes": [
+    {
+      "scene": "시작",
+      "start": 0.0,
+      "end": 8.0
+    },
+    {
+      "scene": "① 매장 세팅",
+      "start": 8.0,
+      "end": 37.967
+    },
+    {
+      "scene": "② 정상 예약",
+      "start": 37.967,
+      "end": 68.633
+    },
+    {
+      "scene": "③ 공격 차단",
+      "start": 68.633,
+      "end": 104.0
+    },
+    {
+      "scene": "④ 사람 손님",
+      "start": 104.0,
+      "end": 133.833
+    },
+    {
+      "scene": "마무리",
+      "start": 133.833,
+      "end": 141.833
+    }
+  ],
+  "segments": [
+    {
+      "scene": "시작",
+      "page": "card",
+      "start": 0.0,
+      "end": 8.0
+    },
+    {
+      "scene": "① 매장 세팅",
+      "page": "setup",
+      "start": 8.0,
+      "end": 15.133
+    },
+    {
+      "scene": "① 매장 세팅",
+      "page": "setup",
+      "start": 15.133,
+      "end": 37.967
+    },
+    {
+      "scene": "② 정상 예약",
+      "page": "sim",
+      "start": 37.967,
+      "end": 42.333
+    },
+    {
+      "scene": "② 정상 예약",
+      "page": "sim",
+      "start": 42.333,
+      "end": 48.4
+    },
+    {
+      "scene": "② 정상 예약",
+      "page": "dash",
+      "start": 48.4,
+      "end": 55.433
+    },
+    {
+      "scene": "② 정상 예약",
+      "page": "phone",
+      "start": 55.433,
+      "end": 63.467
+    },
+    {
+      "scene": "② 정상 예약",
+      "page": "dash",
+      "start": 63.467,
+      "end": 68.633
+    },
+    {
+      "scene": "③ 공격 차단",
+      "page": "sim",
+      "start": 68.633,
+      "end": 92.367
+    },
+    {
+      "scene": "③ 공격 차단",
+      "page": "dash",
+      "start": 92.367,
+      "end": 104.0
+    },
+    {
+      "scene": "④ 사람 손님",
+      "page": "sim",
+      "start": 104.0,
+      "end": 109.533
+    },
+    {
+      "scene": "④ 사람 손님",
+      "page": "sim",
+      "start": 109.533,
+      "end": 114.667
+    },
+    {
+      "scene": "④ 사람 손님",
+      "page": "dash",
+      "start": 114.667,
+      "end": 129.333
+    },
+    {
+      "scene": "④ 사람 손님",
+      "page": "sim",
+      "start": 129.333,
+      "end": 133.833
+    },
+    {
+      "scene": "마무리",
+      "page": "card",
+      "start": 133.833,
+      "end": 141.833
+    }
+  ]
+}

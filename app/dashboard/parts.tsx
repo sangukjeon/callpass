@@ -275,7 +275,7 @@ export function StaffPanel({
         </button>
       </div>
       <AutoScroll dep={`${call.id}:${call.transcript.length}`} className="detail-scroll staff-scroll">
-        <Timeline transcript={call.transcript} actions={actions} />
+        <Timeline transcript={call.transcript} actions={actions} callerType={call.caller_type} />
       </AutoScroll>
       <form
         className="row"
@@ -368,7 +368,7 @@ export function CallDetail({ call, actions }: { call: PublicCall | null; actions
       </div>
       {call ? (
         <AutoScroll dep={`${call.id}:${call.transcript.length}:${actions.length}`} className="detail-scroll">
-          <Timeline transcript={call.transcript} actions={actions} />
+          <Timeline transcript={call.transcript} actions={actions} callerType={call.caller_type} />
         </AutoScroll>
       ) : (
         <p className="empty">아직 통화가 없어요. 시뮬레이터에서 전화를 걸어 보세요.</p>

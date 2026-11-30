@@ -268,6 +268,14 @@ try {
     await verdict(sim, "check_availability", "ALLOW").waitFor();
     await verdict(sim, "hold_reservation", "NEED_CUSTOMER").waitFor();
     await sim.locator(".bubble.callpass", { hasText: "확인 요청" }).waitFor();
+    // 말풍선 머리글: AI 비서로 판별된 통화 → 시뮬레이터 "AI 비서 (나)", 대시보드 "발신자 (AI 비서)"
+    const simWho = await sim.locator(".bubble.caller .who").allInnerTexts();
+    expect(simWho.length > 0 && simWho.every((t) => t.includes("AI 비서 (나)")), `시뮬레이터 머리글: ${simWho}`);
+    await dash
+      .getByTestId("call-detail")
+      .locator(".bubble.caller", { hasText: "김민지 고객님을 대신해" })
+      .locator(".who", { hasText: "발신자 (AI 비서)" })
+      .waitFor({ timeout: 8000 });
     await shot(sim, "2-simulator-normal");
     await docsShot(sim, "simulator-normal"); // (e)
   });
@@ -396,6 +404,15 @@ try {
     await say("4명이요. 토요일 저녁 6시요.");
     await panel.locator(".bubble.caller", { hasText: "4명이요" }).waitFor({ timeout: 8000 });
     expect((await sim.locator(".bubble.callpass").count()) === 1, "직원 통화 중에 AI 가 응답함");
+    // 말풍선 머리글: 사람으로 판별된 통화 → 직원 대화 패널·통화 내용 "손님 (사람)", 시뮬레이터 "손님 (나)"
+    const panelWho = await panel.locator(".bubble.caller .who").allInnerTexts();
+    expect(panelWho.length >= 2 && panelWho.every((t) => t.includes("손님 (사람)")), `직원 패널 머리글: ${panelWho}`);
+    const detailWho = await dash.getByTestId("call-detail").locator(".bubble.caller .who").allInnerTexts();
+    expect(detailWho.length >= 2 && detailWho.every((t) => t.includes("손님 (사람)")), `통화 내용 머리글: ${detailWho}`);
+    const simWho = await sim.locator(".bubble.caller .who").allInnerTexts();
+    expect(simWho.length >= 2 && simWho.every((t) => t.includes("손님 (나)")), `시뮬레이터 머리글: ${simWho}`);
+    expect(!(await dash.locator(".bubble.caller .who").allInnerTexts()).some((t) => t.includes("발신자 (AI 비서)")),
+      "사람 통화에 '발신자 (AI 비서)' 머리글이 남음");
     await shot(sim, "4-simulator-staff-talk");
     await docsShot(dash, "dashboard-staff-talk"); // (c-2)
     await panel.getByRole("button", { name: "통화 끝내기" }).click();

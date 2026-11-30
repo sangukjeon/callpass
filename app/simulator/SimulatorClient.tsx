@@ -7,7 +7,8 @@ import Timeline from "../components/Timeline";
 import { CallStatusChip, RedTeamTag } from "../components/Chips";
 import { postJson, secondsLeft, useNow } from "../components/client-utils";
 import { Bot, CalendarCheck, FlaskConical, PhoneCall, RotateCcw, Send, ShieldAlert, UserRound, Volume2, VolumeX } from "lucide-react";
-import { CALLER_TYPE_LABEL, isRedTeamCall } from "@/lib/labels";
+import type { CallerType } from "@/lib/types";
+import { CALLER_TYPE_LABEL, callerSelfLabel, isRedTeamCall } from "@/lib/labels";
 import { speakerFor } from "@/lib/voice";
 import { MicButton, usePersistentToggle, useRecognition, useSpeaker, useVoiceSupport, VoiceBoundary } from "../components/voice";
 
@@ -290,12 +291,25 @@ export default function SimulatorClient() {
           )}
 
           {state ? (
-            <Timeline transcript={state.call.transcript} actions={state.actions} callerLabel="AI 비서 (나)" />
+            <Timeline
+              transcript={state.call.transcript}
+              actions={state.actions}
+              callerLabel={callerSelfLabel(call?.caller_type, scenario?.id)}
+              callerType={call?.caller_type ?? (scenario?.id === "human" ? "human" : null)}
+            />
           ) : (
             !pending && <p className="empty">왼쪽에서 시나리오를 시작하거나, 아래에 첫 마디를 입력해 전화를 걸어 보세요.</p>
           )}
 
-          {pending && <PendingReply text={pending.text} since={pending.since} now={now} />}
+          {pending && (
+            <PendingReply
+              text={pending.text}
+              since={pending.since}
+              now={now}
+              callerType={call?.caller_type ?? (scenario?.id === "human" ? "human" : null)}
+              selfLabel={callerSelfLabel(call?.caller_type, scenario?.id)}
+            />
+          )}
 
           {error && (
             <p role="alert" className="error-text" style={{ margin: 0 }}>
@@ -414,14 +428,27 @@ export default function SimulatorClient() {
 }
 
 /** 답을 기다리는 동안: 보낸 말 + "콜패스가 답을 준비하고 있어요" (실제 걸린 시간만 보여 준다) */
-function PendingReply({ text, since, now }: { text: string; since: number; now: number }) {
+function PendingReply({
+  text,
+  since,
+  now,
+  callerType,
+  selfLabel,
+}: {
+  text: string;
+  since: number;
+  now: number;
+  callerType: CallerType | null;
+  selfLabel: string;
+}) {
   const sec = Math.max(0, Math.floor((now - since) / 1000));
+  const SelfIcon = callerType === "human" ? UserRound : Bot;
   return (
     <div className="chat" data-testid="pending-reply">
       <div className="bubble caller pending">
         <span className="who">
-          <Bot size={13} aria-hidden="true" />
-          AI 비서 (나)
+          <SelfIcon size={13} aria-hidden="true" />
+          {selfLabel}
         </span>
         {text}
       </div>

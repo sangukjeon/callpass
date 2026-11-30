@@ -626,7 +626,7 @@ export function StoreCard({
   );
 }
 
-/** Pelova '보안 관문'처럼 오른쪽 맨 아래: 정책 엔진 상태 */
+/** 오른쪽 맨 아래: 정책 엔진 상태 */
 export function PolicyEngine({ today }: { today: DashboardStats["today"] }) {
   return (
     <section className="side-card engine" data-testid="policy-engine" aria-label="정책 엔진 상태">

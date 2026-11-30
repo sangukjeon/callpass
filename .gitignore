@@ -10,6 +10,7 @@ next-env.d.ts
 coverage/
 *.tsbuildinfo
 test-results/
+.vitest/
 playwright-report/
 
 # env (비밀값은 절대 커밋하지 않음)

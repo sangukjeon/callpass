@@ -1,4 +1,4 @@
-/* 사장님 대시보드: Pelova 3단 작업 화면 (왼쪽 할 일 · 가운데 통화 · 오른쪽 규칙/정책 엔진) */
+/* 사장님 대시보드: 3단 작업 화면 (왼쪽 할 일 · 가운데 통화 · 오른쪽 규칙/정책 엔진) */
 :root {
   --bar-success: var(--success);
   --bar-info: var(--primary-strong);
@@ -275,7 +275,7 @@
   grid-template-columns: 1fr 1fr;
   gap: var(--sp-3);
 }
-/* 정책 엔진 (Pelova '보안 관문') */
+/* 정책 엔진 상태 카드 (오른쪽 맨 아래) */
 .engine {
   margin-top: auto;
   background: var(--surface-sub);
@@ -334,7 +334,7 @@
   padding: var(--sp-6) var(--sp-4) 64px;
 }
 
-/* ---------- 통계 (dotci AdminStats) ---------- */
+/* ---------- 통계 ---------- */
 .metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

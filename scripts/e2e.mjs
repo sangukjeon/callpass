@@ -615,13 +615,13 @@ try {
     await narrow.close();
   });
 
-  await step("다크 모드 대시보드 (Pelova 다크 토큰)", async () => {
+  await step("다크 모드 대시보드 (다크 토큰)", async () => {
     const darkCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: SCALE, locale: "ko-KR", colorScheme: "dark" });
     const d = await darkCtx.newPage();
     await d.goto(`${BASE}/dashboard`);
     await d.getByTestId("policy-engine").waitFor();
     const bg = await d.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    expect(bg === "rgb(15, 19, 26)", `다크 바탕색이 Pelova 값이 아님: ${bg}`);
+    expect(bg === "rgb(15, 19, 26)", `다크 바탕색이 다크 토큰 값이 아님: ${bg}`);
     await docsShot(d, "dashboard-dark"); // (i)
     await darkCtx.close();
   });

@@ -1,5 +1,5 @@
 "use client";
-// 통계 탭 (dotci AdminStats 참고): 지표 카드 4개 + 판정별 막대 + AI 비서 서비스별 막대
+// 통계 탭: 지표 카드 4개 + 판정별 막대 + AI 비서 서비스별 막대
 // 숫자는 서버가 실제 actions_log · calls 에서 계산한다 (lib/stats.ts)
 import { Ban, Bot, Phone, PhoneForwarded } from "lucide-react";
 import type { DashboardStats } from "@/lib/stats";

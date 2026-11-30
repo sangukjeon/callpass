@@ -62,7 +62,7 @@ function expect(cond, msg) {
 await startServer();
 const browser = await chromium.launch();
 try {
-  const desk = await browser.newContext({ viewport: { width: 1360, height: 900 }, locale: "ko-KR" });
+  const desk = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: Number(process.env.E2E_SCALE || 1), locale: "ko-KR" });
   const mobile = await browser.newContext({ ...devices["iPhone 13"], locale: "ko-KR" });
   const dash = await desk.newPage();
   const sim = await desk.newPage();

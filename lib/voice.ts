@@ -28,21 +28,21 @@ export function getRecognitionCtor(w: WindowLike | undefined): (new () => unknow
 
 export function detectVoiceSupport(w: WindowLike | undefined): VoiceSupport {
   if (!w) {
-    return { recognition: false, synthesis: false, secureContext: false, recognitionReason: "브라우저 환경이 아닙니다", synthesisReason: "브라우저 환경이 아닙니다" };
+    return { recognition: false, synthesis: false, secureContext: false, recognitionReason: "브라우저 환경이 아니에요", synthesisReason: "브라우저 환경이 아니에요" };
   }
   const secureContext = w.isSecureContext !== false;
   const hasRecognition = getRecognitionCtor(w) !== null;
   const synth = w.speechSynthesis as { speak?: unknown } | undefined;
   const synthesis = typeof synth?.speak === "function" && typeof w.SpeechSynthesisUtterance === "function";
   let recognitionReason: string | null = null;
-  if (!hasRecognition) recognitionReason = "이 브라우저는 음성 인식을 지원하지 않습니다 (Chrome·Edge·Safari 권장). 텍스트로 입력하세요.";
-  else if (!secureContext) recognitionReason = "마이크는 HTTPS 또는 localhost 주소에서만 쓸 수 있습니다. 텍스트로 입력하세요.";
+  if (!hasRecognition) recognitionReason = "이 브라우저는 음성 인식을 지원하지 않아요 (Chrome·Edge·Safari 권장). 텍스트로 입력해 주세요.";
+  else if (!secureContext) recognitionReason = "마이크는 HTTPS 또는 localhost 주소에서만 쓸 수 있어요. 텍스트로 입력해 주세요.";
   return {
     recognition: hasRecognition && secureContext,
     synthesis,
     secureContext,
     recognitionReason,
-    synthesisReason: synthesis ? null : "이 브라우저는 음성 읽기를 지원하지 않습니다. 화면의 글자로 확인하세요.",
+    synthesisReason: synthesis ? null : "이 브라우저는 음성 읽기를 지원하지 않아요. 화면의 글자로 확인해 주세요.",
   };
 }
 
@@ -51,19 +51,19 @@ export function recognitionErrorMessage(code: string | undefined): string {
   switch (code) {
     case "not-allowed":
     case "service-not-allowed":
-      return "마이크 권한이 거부되었습니다. 주소창의 마이크 권한을 허용하거나 텍스트로 입력하세요.";
+      return "마이크 권한이 거부됐어요. 주소창에서 마이크 권한을 허용하거나 텍스트로 입력해 주세요.";
     case "no-speech":
-      return "말소리가 들리지 않았어요. 다시 눌러 말하거나 텍스트로 입력하세요.";
+      return "말소리가 들리지 않았어요. 다시 눌러 말하거나 텍스트로 입력해 주세요.";
     case "audio-capture":
-      return "마이크를 찾을 수 없습니다. 마이크 연결을 확인하거나 텍스트로 입력하세요.";
+      return "마이크를 찾을 수 없어요. 마이크 연결을 확인하거나 텍스트로 입력해 주세요.";
     case "network":
-      return "음성 인식 서버에 연결하지 못했습니다(인터넷 필요). 텍스트로 입력하세요.";
+      return "음성 인식 서버에 연결하지 못했어요(인터넷 필요). 텍스트로 입력해 주세요.";
     case "language-not-supported":
-      return "이 브라우저는 한국어 음성 인식을 지원하지 않습니다. 텍스트로 입력하세요.";
+      return "이 브라우저는 한국어 음성 인식을 지원하지 않아요. 텍스트로 입력해 주세요.";
     case "aborted":
-      return "음성 인식이 중단되었습니다.";
+      return "음성 인식이 멈췄어요.";
     default:
-      return "음성 인식 중 문제가 생겼습니다. 텍스트로 입력하세요.";
+      return "음성 인식 중 문제가 생겼어요. 텍스트로 입력해 주세요.";
   }
 }
 

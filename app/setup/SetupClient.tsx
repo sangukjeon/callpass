@@ -5,6 +5,7 @@ import type { Store, StoreProfile, Weekday } from "@/lib/types";
 import type { ExtractionResult, PlaceCandidate, RawExtraction } from "@/lib/setup";
 import { DEMO_STORE_ID } from "@/lib/db/seed";
 import { WEEKDAY_KO } from "@/lib/time";
+import { Ban, CircleCheck, ImagePlus, Images, Plus, ScanText, Search, Trash2 } from "lucide-react";
 import PasscodeForm from "../components/PasscodeForm";
 import { formatClock, ownerFetch } from "../components/client-utils";
 
@@ -89,7 +90,7 @@ async function prepareImage(file: File): Promise<File> {
     bmp = await createImageBitmap(file);
   } catch {
     if (allowed.includes(file.type) && file.size <= 3 * 1024 * 1024) return file;
-    throw new Error(`'${file.name}' 은(는) 열 수 없는 사진 형식입니다 (JPG·PNG·WebP)`);
+    throw new Error(`'${file.name}' 은(는) 열 수 없는 사진 형식이에요 (JPG·PNG·WebP)`);
   }
   const longest = Math.max(bmp.width, bmp.height);
   if (allowed.includes(file.type) && file.size <= 1.5 * 1024 * 1024 && longest <= 2000) {
@@ -103,7 +104,7 @@ async function prepareImage(file: File): Promise<File> {
   canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
   bmp.close();
   const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.85));
-  if (!blob) throw new Error("사진을 줄이지 못했습니다");
+  if (!blob) throw new Error("사진을 줄이지 못했어요");
   return new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
 }
 
@@ -138,7 +139,7 @@ export default function SetupClient() {
     }
     const d = await res.json();
     if (!res.ok) {
-      setError(d.error ?? "불러오지 못했습니다");
+      setError(d.error ?? "불러오지 못했어요");
       return;
     }
     setNeedPasscode(false);
@@ -175,9 +176,9 @@ export default function SetupClient() {
     try {
       const res = await ownerFetch(`/api/setup/search?q=${encodeURIComponent(query)}`);
       const d = await res.json();
-      if (!res.ok) throw new Error(d.error ?? "검색 실패");
+      if (!res.ok) throw new Error(d.error ?? "검색하지 못했어요");
       setPlaces(d.items);
-      if (d.items.length === 0) setSearchMsg("검색 결과가 없습니다. 아래에 직접 입력하세요.");
+      if (d.items.length === 0) setSearchMsg("검색 결과가 없어요. 아래에 직접 입력해 주세요.");
     } catch (e) {
       setSearchMsg((e as Error).message);
     } finally {
@@ -192,7 +193,7 @@ export default function SetupClient() {
       description: form.description || (p.category ? `${p.category}` : ""),
     });
     setSources(new Set([...sources, "naver"]));
-    setSearchMsg(`'${p.name}' 정보를 양식에 채웠습니다. 아래에서 확인하세요.`);
+    setSearchMsg(`'${p.name}' 정보를 양식에 채웠어요. 아래에서 확인해 주세요.`);
   };
 
   // ② 사진 인식
@@ -252,13 +253,13 @@ export default function SetupClient() {
       files.forEach((f) => fd.append("images", f, f.name));
       const res = await ownerFetch("/api/setup/extract", { method: "POST", body: fd });
       const d = (await res.json()) as ExtractionResult & { error?: string };
-      if (!res.ok) throw new Error(d.error ?? "사진 인식 실패");
+      if (!res.ok) throw new Error(d.error ?? "사진을 인식하지 못했어요");
       applyExtraction(d.extraction);
       setSources(new Set([...sources, "image"]));
       const x = d.extraction;
       setExtractMsg({
         ok: true,
-        text: `${d.mode === "demo_sample" ? "데모 모드(예시 사진의 미리 준비된 인식 결과)" : `LLM 인식 (${d.provider})`}: 메뉴 ${x.menu.length}개, 영업시간 ${x.hours.length}일을 읽어 양식에 반영했습니다. 아래에서 꼭 확인·수정하세요.`,
+        text: `${d.mode === "demo_sample" ? "데모 모드(예시 사진의 미리 준비된 인식 결과)" : `LLM 인식 (${d.provider})`}: 메뉴 ${x.menu.length}개, 영업시간 ${x.hours.length}일을 읽어 양식에 반영했어요. 아래에서 꼭 확인하고 고쳐 주세요.`,
         warnings: x.warnings,
       });
     } catch (e) {
@@ -316,26 +317,27 @@ export default function SetupClient() {
       <header>
         <h1 className="page-title">매장 정보 자동 세팅</h1>
         <p className="muted" style={{ margin: 0 }}>
-          가게를 찾고 메뉴판·영업시간 사진을 올리면 AI 가 정보를 읽어 옵니다. <strong>사장님이 확인하고 승인한 정보로만</strong> 콜패스가 손님 전화에 답합니다.
+          가게를 찾고 메뉴판·영업시간 사진을 올리면 AI 가 정보를 읽어 와요. <strong>사장님이 확인하고 승인한 정보로만</strong> 콜패스가 손님 전화에 답해요.
         </p>
       </header>
 
       <section className="card row" data-testid="setup-status">
         <div style={{ flex: 1, minWidth: 0 }}>
           <strong>{info.store.name}</strong>{" "}
-          <span className={`chip ${p?.approved ? "d-ALLOW" : "d-DENY"}`} data-testid="approval-chip">
-            {p?.approved ? "승인됨 — AI 가 이 정보로 답합니다" : "미승인 — AI 가 매장 정보를 답하지 않습니다"}
+          <span className={`tag ${p?.approved ? "tone-success" : "tone-danger"}`} data-testid="approval-chip">
+            {p?.approved ? <CircleCheck aria-hidden="true" /> : <Ban aria-hidden="true" />}
+            {p?.approved ? "승인됨 · AI 가 이 정보로 답해요" : "미승인 · AI 가 매장 정보를 답하지 않아요"}
           </span>
           <div className="small muted">
             {p ? `출처 ${p.source} · 메뉴 ${p.menu.length}개 · 좌석 ${p.seats}석${p.approved_at ? ` · 승인 ${formatClock(p.approved_at)}` : ""}` : "저장된 정보 없음"}
           </div>
         </div>
         {p && (p.approved ? (
-          <button className="btn small" onClick={() => void toggleApproval(false)} data-testid="unapprove">
+          <button className="btn small tone-danger-text" onClick={() => void toggleApproval(false)} data-testid="unapprove">
             승인 해제 (AI 답변 중지)
           </button>
         ) : (
-          <button className="btn small primary" onClick={() => void toggleApproval(true)}>
+          <button className="btn small tone-success-text" onClick={() => void toggleApproval(true)}>
             다시 승인
           </button>
         ))}
@@ -346,7 +348,7 @@ export default function SetupClient() {
         <h2 className="section-title">① 가게 찾기 <span className="small muted" style={{ fontWeight: 400 }}>네이버 공식 지역 검색 API</span></h2>
         {!info.naver_available && (
           <p className="small muted" style={{ margin: 0 }} data-testid="naver-unavailable">
-            네이버 검색 API 키(NAVER_CLIENT_ID / NAVER_CLIENT_SECRET)가 없어 검색을 쓸 수 없습니다. 아래 ③에서 직접 입력하세요. (웹 크롤링은 하지 않습니다)
+            네이버 검색 API 키(NAVER_CLIENT_ID / NAVER_CLIENT_SECRET)가 없어 검색을 쓸 수 없어요. 아래 ③에서 직접 입력해 주세요. 웹 크롤링은 하지 않아요.
           </p>
         )}
         <form
@@ -357,8 +359,9 @@ export default function SetupClient() {
           }}
         >
           <input className="input" style={{ flex: 1, minWidth: 0 }} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="가게 이름 (예: 소담식당 성수)" disabled={!info.naver_available} data-testid="search-input" maxLength={50} />
-          <button className="btn primary" disabled={!info.naver_available || searching || !query.trim()} data-testid="search-button">
-            {searching ? "검색 중…" : "검색"}
+          <button className="btn" disabled={!info.naver_available || searching || !query.trim()} data-testid="search-button">
+            <Search size={16} aria-hidden="true" />
+            {searching ? "검색 중…" : "검색하기"}
           </button>
         </form>
         {searchMsg && <p className="small" style={{ margin: 0 }}>{searchMsg}</p>}
@@ -385,7 +388,7 @@ export default function SetupClient() {
         <p className="small muted" style={{ margin: 0 }}>
           {info.vision.available
             ? `사진 인식: ${info.vision.provider} (${info.vision.model})`
-            : "데모 모드: LLM 키가 없어 [예시 사진으로 해보기]의 사진만 인식됩니다 (미리 준비된 결과). 다른 사진은 지어내지 않고 수동 입력을 안내합니다."}
+            : "데모 모드예요. LLM 키가 없어 [예시 사진으로 해보기]의 사진만 미리 준비한 결과로 인식해요. 다른 사진은 지어내지 않고 직접 입력하도록 안내해요."}
         </p>
         <div className="row">
           <input
@@ -401,36 +404,39 @@ export default function SetupClient() {
             data-testid="file-input"
           />
           <button className="btn" onClick={() => fileInput.current?.click()} disabled={files.length >= 6}>
+            <ImagePlus size={16} aria-hidden="true" />
             사진 고르기 (최대 6장)
           </button>
           <button className="btn" onClick={() => void useSamples()} data-testid="use-samples">
+            <Images size={16} aria-hidden="true" />
             예시 사진으로 해보기
           </button>
           <span className="spacer" />
-          <button className="btn primary" onClick={() => void extract()} disabled={!files.length || extracting} data-testid="extract">
-            {extracting ? "읽는 중…" : "사진에서 정보 추출"}
+          <button className="btn" onClick={() => void extract()} disabled={!files.length || extracting} data-testid="extract">
+            <ScanText size={16} aria-hidden="true" />
+            {extracting ? "읽는 중…" : "사진에서 정보 읽기"}
           </button>
         </div>
         {files.length > 0 && (
           <div className="row" data-testid="photo-list">
             {files.map((f, i) => (
               <figure key={i} className="stack" style={{ margin: 0, width: 120, gap: 4 }}>
-                <img src={previews[i]} alt={f.name} style={{ width: 120, height: 120, objectFit: "cover", borderRadius: 8, border: "1px solid var(--border)" }} />
+                <img src={previews[i]} alt={f.name} style={{ width: 120, height: 120, objectFit: "cover", borderRadius: 8, border: "1px solid var(--line)" }} />
                 <figcaption className="small muted" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</figcaption>
                 <button className="btn small" onClick={() => setFiles(files.filter((_, j) => j !== i))}>
-                  빼기
+                  사진 빼기
                 </button>
               </figure>
             ))}
           </div>
         )}
         {extractMsg && (
-          <div className={extractMsg.ok ? "card" : "warn-box"} style={extractMsg.ok ? { background: "var(--c-allow-bg)" } : undefined} data-testid="extract-result" data-ok={extractMsg.ok}>
+          <div className={extractMsg.ok ? "ok-box" : "warn-box"} style={{ display: "block" }} data-testid="extract-result" data-ok={extractMsg.ok}>
             {extractMsg.text}
             {extractMsg.warnings && extractMsg.warnings.length > 0 && (
               <ul className="small" style={{ margin: "6px 0 0", paddingLeft: 18 }}>
                 {extractMsg.warnings.map((w, i) => (
-                  <li key={i}>⚠ {w}</li>
+                  <li key={i}>{w}</li>
                 ))}
               </ul>
             )}
@@ -459,7 +465,8 @@ export default function SetupClient() {
             <strong>메뉴 ({form.menu.length})</strong>
             <span className="spacer" />
             <button className="btn small" onClick={() => update({ menu: [...form.menu, { key: newKey(), name: "", price: "", category: "", description: "" }] })} data-testid="add-menu">
-              + 메뉴 추가
+              <Plus size={16} aria-hidden="true" />
+              메뉴 추가하기
             </button>
           </div>
           <div className="scroll-x">
@@ -474,7 +481,7 @@ export default function SetupClient() {
                     <td><input className="input" inputMode="numeric" value={m.price} onChange={(e) => updateMenu(m.key, { price: e.target.value })} aria-label="가격" style={{ minWidth: 90 }} /></td>
                     <td><input className="input" value={m.category} onChange={(e) => updateMenu(m.key, { category: e.target.value })} maxLength={20} aria-label="분류" style={{ minWidth: 80 }} /></td>
                     <td><input className="input" value={m.description} onChange={(e) => updateMenu(m.key, { description: e.target.value })} maxLength={120} aria-label="설명" style={{ minWidth: 140 }} /></td>
-                    <td><button className="btn small" onClick={() => update({ menu: form.menu.filter((x) => x.key !== m.key) })} aria-label={`${m.name} 삭제`}>삭제</button></td>
+                    <td><button className="btn small" onClick={() => update({ menu: form.menu.filter((x) => x.key !== m.key) })} aria-label={`${m.name || "메뉴"} 삭제하기`}><Trash2 size={16} aria-hidden="true" /></button></td>
                   </tr>
                 ))}
               </tbody>
@@ -512,7 +519,7 @@ export default function SetupClient() {
         <h2 className="section-title">④ 승인하고 저장</h2>
         <label className="toggle">
           <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} data-testid="confirm-check" />
-          위 내용을 확인했습니다. 콜패스가 이 정보로만 손님에게 답합니다.
+          위 내용을 확인했어요. 콜패스가 이 정보로만 손님에게 답해요
         </label>
         {saveErrors.length > 0 && (
           <div className="warn-box small" data-testid="save-errors">
@@ -523,11 +530,12 @@ export default function SetupClient() {
         )}
         <div className="row">
           <button className="btn primary" onClick={() => void save()} disabled={!confirmed || saving} data-testid="save">
-            {saving ? "저장 중…" : "승인하고 저장"}
+            {saving ? "저장 중…" : "승인하고 저장하기"}
           </button>
           {saved && (
-            <span data-testid="saved" style={{ color: "var(--ok)" }}>
-              ✅ 저장·승인되었습니다. 이제 <a href="/simulator">시뮬레이터</a>에서 물어보세요.
+            <span data-testid="saved" className="row" style={{ color: "var(--success-strong)", gap: 6 }}>
+              <CircleCheck size={18} aria-hidden="true" />
+              저장하고 승인했어요. 이제 <a href="/simulator">시뮬레이터</a>에서 물어봐 주세요
             </span>
           )}
         </div>

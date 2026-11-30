@@ -1,0 +1,438 @@
+/* 사장님 대시보드: Pelova 3단 작업 화면 (왼쪽 할 일 · 가운데 통화 · 오른쪽 규칙/정책 엔진) */
+:root {
+  --bar-success: var(--success);
+  --bar-info: var(--primary-strong);
+  --bar-warn: var(--warn-strong);
+  --bar-violet: var(--violet);
+  --bar-neutral: var(--text-2);
+  --bar-danger: var(--danger);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bar-warn: var(--warn);
+  }
+}
+
+.dash-store {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-strong);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---------- 3단 ---------- */
+.dash-grid {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr) 320px;
+  grid-template-areas: "left center right";
+  height: calc(100dvh - var(--bar-h) - 49px);
+  min-height: 560px;
+}
+.dash-col {
+  overflow-y: auto;
+  padding: var(--sp-4);
+}
+.dash-left {
+  grid-area: left;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+}
+.dash-center {
+  grid-area: center;
+  background: var(--bg);
+}
+.dash-right {
+  grid-area: right;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+.dash-center > * + * {
+  margin-top: var(--sp-4);
+}
+
+/* 1280px 미만: 왼쪽 + 가운데, 오른쪽은 가운데 아래로 */
+@media (max-width: 1279px) {
+  .dash-grid {
+    grid-template-columns: 320px minmax(0, 1fr);
+    grid-template-areas:
+      "left center"
+      "left right";
+    height: auto;
+    min-height: 0;
+  }
+  .dash-col {
+    overflow: visible;
+  }
+  .dash-right {
+    border-left: 0;
+    background: var(--bg);
+  }
+}
+/* 900px 미만(휴대폰): 한 열로 쌓기 */
+@media (max-width: 899px) {
+  .dash-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "left"
+      "center"
+      "right";
+  }
+  .dash-left {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+/* ---------- 왼쪽: 지금 처리할 일 ---------- */
+.task-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-2);
+  margin: 0 0 var(--sp-3);
+}
+.task-section + .task-section {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+.task-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-2);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.task-head .head-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-xs);
+  display: inline-grid;
+  place-items: center;
+  background: var(--chip);
+  color: var(--text);
+}
+.task-head .head-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.task-empty {
+  font-size: 14px;
+  color: var(--text-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px dashed var(--line);
+  border-radius: var(--r-sm);
+}
+.task-item {
+  border: 1px solid var(--line);
+  background: var(--surface-sub);
+  border-radius: var(--r-sm);
+  padding: var(--sp-3);
+}
+.task-item + .task-item {
+  margin-top: var(--sp-2);
+}
+.task-item .item-title {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.task-meta {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-2);
+}
+.res-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.res-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+}
+
+/* 사람 손님 전화 알림 */
+.incoming .incoming-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-weight: 700;
+  font-size: 16px;
+}
+.countdown {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+.countdown b {
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 700;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+.countdown-bar {
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  overflow: hidden;
+  margin: 6px 0 var(--sp-3);
+}
+.countdown-bar span {
+  display: block;
+  height: 100%;
+  background: var(--violet);
+  border-radius: var(--r-pill);
+  transition: width 0.5s linear;
+}
+
+/* ---------- 가운데 ---------- */
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+  flex-wrap: wrap;
+}
+.card-head h2 {
+  font-size: 16px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.detail-scroll {
+  max-height: min(46vh, 420px);
+  overflow-y: auto;
+  border-radius: var(--r-sm);
+}
+.detail-scroll.staff-scroll {
+  max-height: min(34vh, 300px);
+}
+.call-row {
+  appearance: none;
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  min-height: var(--hit);
+  padding: var(--sp-2);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.call-row:hover {
+  background: var(--pressed);
+}
+.call-row[aria-current="true"] {
+  background: var(--chip);
+}
+.call-row .who {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.chips {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.staff-panel {
+  border-color: var(--violet);
+}
+
+
+/* ---------- 오른쪽 ---------- */
+.side-card {
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  padding: var(--sp-4);
+  background: var(--surface);
+}
+.side-card h2 {
+  font-size: 15px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+}
+.rules-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-3);
+}
+/* 정책 엔진 (Pelova '보안 관문') */
+.engine {
+  margin-top: auto;
+  background: var(--surface-sub);
+}
+.engine-status {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: flex-start;
+}
+.engine-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-sm);
+  display: inline-grid;
+  place-items: center;
+  background: var(--success-weak);
+  color: var(--success-strong);
+}
+.engine-nums {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+.engine-nums div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--sp-2);
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.engine-nums span {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.engine-nums b {
+  white-space: nowrap;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+.engine-nums small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text);
+  margin-left: 1px;
+}
+
+/* ---------- 탭 공통 본문 ---------- */
+.tab-page {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: var(--sp-6) var(--sp-4) 64px;
+}
+
+/* ---------- 통계 (dotci AdminStats) ---------- */
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+@media (max-width: 899px) {
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px var(--sp-4);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+.metric-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.metric-label svg {
+  width: 16px;
+  height: 16px;
+}
+.metric-value {
+  font-size: 14px;
+  color: var(--text);
+}
+.metric-value b {
+  margin-right: 2px;
+  font-size: 30px;
+  line-height: 38px;
+  font-weight: 700;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+.metric-sub {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.bar-row {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 36px;
+  padding: 2px 0;
+}
+.bar-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bar-label svg {
+  width: 14px;
+  height: 14px;
+}
+.bar-track {
+  height: 10px;
+  border-radius: 0 4px 4px 0;
+  background: var(--chip);
+  overflow: hidden;
+}
+.bar-fill {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: 0 4px 4px 0;
+}
+.bar-fill[data-zero="true"] {
+  min-width: 0;
+}
+.bar-value {
+  text-align: right;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+.stats-note {
+  text-align: center;
+  font-size: 13px;
+  color: var(--text);
+}

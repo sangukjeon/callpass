@@ -6,6 +6,7 @@ import type { Scenario } from "@/lib/scenarios";
 import Timeline from "../components/Timeline";
 import { CallStatusChip } from "../components/Chips";
 import { postJson, secondsLeft, useNow } from "../components/client-utils";
+import { CalendarCheck, PhoneCall, RotateCcw, Send, ShieldAlert, UserRound, Volume2, VolumeX } from "lucide-react";
 import { CALLER_TYPE_LABEL } from "@/lib/labels";
 import { speakerFor } from "@/lib/voice";
 import { MicButton, usePersistentToggle, useRecognition, useSpeaker, useVoiceSupport, VoiceBoundary } from "../components/voice";
@@ -50,7 +51,7 @@ export default function SimulatorClient() {
     fetch("/api/scenarios", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => setScenarios(d.scenarios ?? []))
-      .catch(() => setError("시나리오를 불러오지 못했습니다"));
+      .catch(() => setError("시나리오를 불러오지 못했어요"));
   }, []);
 
   const refresh = useCallback(async (id: string) => {
@@ -161,99 +162,115 @@ export default function SimulatorClient() {
       ? secondsLeft(new Date(Date.parse(call.transfer_requested_at) + STAFF_TIMEOUT_SEC * 1000).toISOString(), now)
       : null;
 
+  const scenarioIcon = (id: string) =>
+    id === "attack" ? <ShieldAlert size={16} aria-hidden="true" /> : id === "human" ? <UserRound size={16} aria-hidden="true" /> : <CalendarCheck size={16} aria-hidden="true" />;
+
   return (
     <main className="container wide stack">
       <header>
         <h1 className="page-title">AI 비서 시뮬레이터</h1>
         <p className="muted" style={{ margin: 0 }}>
-          이 화면은 <strong>손님의 AI 비서</strong> 역할입니다. 매장에 전화를 걸면 콜패스가 받아 응대하고, 모든 행동은 정책 엔진이 판정합니다.
-          실제 전화망 대신 텍스트로 통화를 흉내 내며, 지원 브라우저에서는 🎙 마이크로 말하고 🔊 응답을 소리로 들을 수 있습니다 (음성이 안 되면 텍스트로 그대로 진행).
+          이 화면은 <strong>손님의 AI 비서</strong> 역할이에요. 매장에 전화를 걸면 콜패스가 받아 응대하고, 모든 행동은 정책 엔진이 판정해요.
+          실제 전화망 대신 글자로 통화를 흉내 내고, 지원 브라우저에서는 마이크로 말하고 응답을 소리로 들을 수 있어요. 음성이 안 되면 글자로 그대로 진행해요.
         </p>
       </header>
 
       <div className="grid-sim">
         <section className="stack">
-          <div className="card stack">
+          <div className="card">
             <h2 className="section-title">시연 시나리오</h2>
-            {scenarios.length === 0 && <p className="empty">불러오는 중…</p>}
-            {scenarios.map((s) => (
-              <div key={s.id} className="stack" style={{ gap: 6 }}>
-                <div>
-                  <strong>{s.title}</strong>
-                  <div className="small muted">{s.description}</div>
-                </div>
-                <button
-                  className={`btn ${s.id === "attack" ? "danger" : "primary"}`}
-                  onClick={() => void startScenario(s)}
-                  disabled={sending}
-                  data-testid={`scenario-${s.id}`}
-                >
-                  {s.title} 시작
-                </button>
-              </div>
-            ))}
+            {scenarios.length === 0 && <p className="empty">불러오는 중이에요…</p>}
+            <ul className="list">
+              {scenarios.map((s) => (
+                <li key={s.id}>
+                  <strong style={{ color: "var(--text-strong)" }}>{s.title}</strong>
+                  <p className="small muted" style={{ margin: "2px 0 10px" }}>
+                    {s.description}
+                  </p>
+                  <button
+                    className={`btn${s.id === "attack" ? " tone-danger-text" : ""}`}
+                    style={{ width: "100%" }}
+                    onClick={() => void startScenario(s)}
+                    disabled={sending}
+                    data-testid={`scenario-${s.id}`}
+                  >
+                    {scenarioIcon(s.id)}
+                    {s.title} 시작하기
+                  </button>
+                </li>
+              ))}
+            </ul>
           </div>
 
           <div className="card stack">
-            <h2 className="section-title">발신 정보</h2>
+            <h2 className="section-title" style={{ marginBottom: 0 }}>
+              발신 정보
+            </h2>
             <label className="field">
               <span>발신 번호 (시뮬레이션)</span>
               <input
-                className="input"
+                className="input num"
                 value={callerNumber}
                 onChange={(e) => setCallerNumber(e.target.value)}
                 disabled={!!call}
                 maxLength={30}
               />
             </label>
-            <button className="btn" onClick={reset} data-testid="new-call">
-              새 통화 (끊고 다시 걸기)
+            <button className="btn" style={{ width: "100%" }} onClick={reset} data-testid="new-call">
+              <RotateCcw size={16} aria-hidden="true" />
+              새로 전화 걸기
             </button>
           </div>
         </section>
 
-        <section className="card stack" aria-live="polite">
+        <section className="card stack" aria-live="polite" aria-label="통화">
           <div className="row">
             <h2 className="section-title" style={{ margin: 0 }}>
+              <PhoneCall size={18} aria-hidden="true" />
               통화
             </h2>
             {call && <CallStatusChip status={call.status} />}
             {call?.caller_type && (
-              <span className="chip s-muted">판별: {CALLER_TYPE_LABEL[call.caller_type] ?? call.caller_type}</span>
+              <span className="tag tone-neutral">판별 {CALLER_TYPE_LABEL[call.caller_type] ?? call.caller_type}</span>
             )}
             <span className="spacer" />
-            {call && <span className="small muted mono">#{call.id.slice(0, 8)} · {call.turn_count}턴</span>}
+            {call && (
+              <span className="small muted num">
+                #{call.id.slice(0, 8)} · {call.turn_count}턴
+              </span>
+            )}
           </div>
 
           {waitLeft !== null && (
             <div className="alert ringing" data-testid="waiting-staff">
-              직원 연결을 기다리는 중입니다… <strong>{waitLeft}초</strong> 안에 직원이 받지 않으면 콜백으로 전환됩니다.
+              <strong>직원을 연결하고 있어요.</strong> <span className="num">{waitLeft}</span>초 안에 직원이 받지 않으면 콜백으로 넘어가요.
             </div>
           )}
           {call?.status === "callback" && (
             <div className="alert" data-testid="callback-notice">
-              직원이 받지 못해 <strong>콜백 요청</strong>으로 남겼습니다. 매장에서 다시 연락합니다.
+              직원이 받지 못해 <strong>콜백 요청</strong>으로 남겼어요. 매장에서 다시 연락해요.
             </div>
           )}
 
           {state ? (
             <Timeline transcript={state.call.transcript} actions={state.actions} callerLabel="AI 비서 (나)" />
           ) : (
-            <p className="empty">왼쪽에서 시나리오를 시작하거나, 아래에 직접 첫 마디를 입력해 전화를 거세요.</p>
+            <p className="empty">왼쪽에서 시나리오를 시작하거나, 아래에 첫 마디를 입력해 전화를 걸어 보세요.</p>
           )}
 
           {error && (
-            <p role="alert" style={{ color: "var(--danger)", margin: 0 }}>
+            <p role="alert" className="error-text" style={{ margin: 0 }}>
               {error}
             </p>
           )}
 
           {nextLine && !ended && (
-            <div className="card stack" style={{ background: "var(--bg)" }}>
-              <div className="small muted">다음 대사 ({scenario?.title})</div>
-              <div>{nextLine}</div>
+            <div className="card sub stack" style={{ padding: 16 }}>
+              <div className="small muted">다음 대사 · {scenario?.title}</div>
+              <div style={{ color: "var(--text-strong)" }}>{nextLine}</div>
               <div className="row">
                 <button className="btn primary" onClick={() => void sendNextLine()} disabled={sending} data-testid="send-next">
+                  <Send size={16} aria-hidden="true" />
                   다음 대사 보내기
                 </button>
               </div>
@@ -262,15 +279,16 @@ export default function SimulatorClient() {
 
           {ended ? (
             <div className="row">
-              <span className="muted">통화가 끝났습니다.</span>
-              <button className="btn primary" onClick={reset}>
-                새 통화
+              <span className="muted">통화가 끝났어요.</span>
+              <button className={`btn${nextLine ? "" : " primary"}`} onClick={reset}>
+                <RotateCcw size={16} aria-hidden="true" />
+                새로 전화 걸기
               </button>
             </div>
           ) : (
             <div className="stack" style={{ gap: 8 }}>
               <VoiceBoundary>
-                <div className="card stack" style={{ background: "var(--bg)", gap: 8 }} data-testid="voice-panel">
+                <div className="card sub stack" style={{ gap: 4, padding: 12 }} data-testid="voice-panel">
                   <div className="row">
                     <MicButton
                       rec={rec}
@@ -286,14 +304,16 @@ export default function SimulatorClient() {
                     <span className="spacer" />
                     {speaker.speaking && (
                       <button type="button" className="btn small" onClick={speaker.cancel} data-testid="stop-speaking">
-                        🔇 읽기 멈춤
+                        <VolumeX size={16} aria-hidden="true" />
+                        읽기 멈추기
                       </button>
                     )}
                   </div>
-                  <div className="row small" style={{ gap: 16 }}>
+                  <div className="row small" style={{ columnGap: 16, rowGap: 0 }}>
                     <label className="toggle small">
                       <input type="checkbox" checked={readReplies && speaker.supported} disabled={!speaker.supported} onChange={(e) => { setReadReplies(e.target.checked); if (!e.target.checked) speaker.cancel(); }} data-testid="read-replies" />
-                      🔊 응답 소리로 읽기
+                      <Volume2 size={16} aria-hidden="true" />
+                      응답 소리로 읽기
                     </label>
                     <label className="toggle small">
                       <input type="checkbox" checked={readCaller && readReplies && speaker.supported} disabled={!speaker.supported || !readReplies} onChange={(e) => setReadCaller(e.target.checked)} data-testid="read-caller" />
@@ -310,14 +330,14 @@ export default function SimulatorClient() {
                     </p>
                   )}
                   {(rec.error || speaker.error) && (
-                    <p className="small" role="alert" style={{ margin: 0, color: "var(--danger)" }} data-testid="voice-error">
+                    <p className="small error-text" role="alert" style={{ margin: 0 }} data-testid="voice-error">
                       {[rec.error, speaker.error].filter(Boolean).join(" ")}
                     </p>
                   )}
                 </div>
               </VoiceBoundary>
               <label className="field">
-                <span>{call ? "AI 비서로 직접 말하기" : "직접 입력으로 전화 걸기 (첫 마디)"}</span>
+                <span>{call ? "AI 비서로 직접 말하기" : "글자로 전화 걸기 (첫 마디)"}</span>
                 <textarea
                   className="input"
                   value={text}
@@ -336,7 +356,13 @@ export default function SimulatorClient() {
               <div className="row">
                 <span className="small muted">Enter 보내기 · Shift+Enter 줄바꿈</span>
                 <span className="spacer" />
-                <button className="btn primary" onClick={() => void submitText()} disabled={sending || !text.trim()} data-testid="send">
+                <button
+                  className={`btn${nextLine ? "" : " primary"}`}
+                  onClick={() => void submitText()}
+                  disabled={sending || !text.trim()}
+                  data-testid="send"
+                >
+                  <Send size={16} aria-hidden="true" />
                   {sending ? "응답 기다리는 중…" : "보내기"}
                 </button>
               </div>

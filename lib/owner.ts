@@ -13,7 +13,8 @@ import {
 } from "./call-engine";
 import { createConfirmation } from "./executor";
 import { describeHours } from "./availability";
-import { kstDate, nowIso } from "./time";
+import { computeStats, type DashboardStats } from "./stats";
+import { kstDate, now as clockNow, nowIso } from "./time";
 
 export interface ApprovalItem {
   action: ActionLog;
@@ -43,6 +44,8 @@ export interface DashboardData {
   confirmations: PendingConfirmation[];
   reservations: Reservation[];
   callbacks: PublicCall[];
+  /** 통계 탭·정책 엔진 상태 (전체 기록 기준) */
+  stats: DashboardStats;
 }
 
 async function loadStore(repo: Repo, storeId: string): Promise<Store> {
@@ -62,9 +65,10 @@ export async function getDashboard(
   await sweepExpired(repo, store.id);
 
   let changed = false;
-  let calls = await repo.listCalls(store.id, { limit: 40 });
-  calls = await Promise.all(
-    calls.map(async (c) => {
+  // 통계는 전체 기록으로 계산하고, 화면 목록은 최근 것만 보낸다
+  let allCalls = await repo.listCalls(store.id, { limit: 1000 });
+  allCalls = await Promise.all(
+    allCalls.map(async (c) => {
       if (c.status !== "waiting_staff") return c;
       const next = await resolveTransferTimeout(repo, c);
       if (next.status !== c.status) changed = true;
@@ -72,15 +76,17 @@ export async function getDashboard(
     }),
   );
 
-  const [profile, actions, allReservations, pendingConfs] = await Promise.all([
+  const calls = allCalls.slice(0, 40);
+  const [profile, allActions, allReservations, pendingConfs] = await Promise.all([
     repo.getProfile(store.id),
-    repo.listActions(store.id, { limit: 200 }),
+    repo.listActions(store.id, { limit: 5000 }),
     repo.listReservations(store.id),
     repo.listConfirmations(store.id, { status: "pending" }),
   ]);
+  const actions = allActions.slice(0, 200);
   const byId = new Map(allReservations.map((r) => [r.id, r]));
 
-  const approvals: ApprovalItem[] = actions
+  const approvals: ApprovalItem[] = allActions
     .filter((a) => a.status === "pending" && a.decision === "NEED_OWNER")
     .map((a) => {
       const ids =
@@ -97,7 +103,7 @@ export async function getDashboard(
     .filter((x): x is PendingConfirmation => !!x.reservation && x.reservation.status === "pending_customer");
 
   const today = kstDate();
-  const callbacks = calls.filter((c) => c.callback);
+  const callbacks = allCalls.filter((c) => c.callback);
   return {
     changed,
     data: {
@@ -119,6 +125,7 @@ export async function getDashboard(
       confirmations,
       reservations: allReservations.filter((r) => r.reserved_date >= today),
       callbacks: callbacks.map(publicCall),
+      stats: computeStats(allCalls, allActions, clockNow()),
     },
   };
 }

@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "smoke": "node scripts/smoke-api.mjs",
     "e2e": "node scripts/e2e.mjs",
-    "e2e:docs": "node scripts/e2e.mjs --docs"
+    "e2e:docs": "node scripts/e2e.mjs --docs",
+    "demo:record": "node scripts/record-demo.mjs"
   },
   "engines": {
     "node": ">=22.12.0"

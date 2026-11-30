@@ -1,0 +1,22 @@
+// POST /api/call — 발신자(AI 비서) 발화 한 턴을 처리한다.
+// body: { message: string, call_id?: string, store_id?: string, caller_number?: string }
+import { NextResponse } from "next/server";
+import { handleCallerMessage } from "@/lib/call-engine";
+import { badRequest, errorResponse, optionalString, readJson } from "@/lib/http";
+
+export async function POST(req: Request) {
+  const body = await readJson(req);
+  if (!body) return badRequest("JSON 본문이 필요합니다");
+  if (typeof body.message !== "string" || !body.message.trim()) return badRequest("message(문자열)가 필요합니다");
+  try {
+    const result = await handleCallerMessage({
+      text: body.message,
+      callId: optionalString(body.call_id),
+      storeId: optionalString(body.store_id),
+      callerNumber: optionalString(body.caller_number),
+    });
+    return NextResponse.json(result);
+  } catch (err) {
+    return errorResponse(err);
+  }
+}
